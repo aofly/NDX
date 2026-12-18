@@ -154,9 +154,9 @@ export function lines(
     const showLegend = items.length > 1
     return {
       grid: {
-        left: opts.main ? 12 : 3,
+        left: opts.main ? 8 : 3,
         right: opts.main ? 10 : 2,
-        top: showLegend ? 46 : 19,
+        top: showLegend ? 34 : 16,
         bottom: 16,
         outerBoundsMode: 'same',
       },
@@ -196,6 +196,7 @@ export function lines(
       yAxis: {
         type: opts.log ? 'log' : 'value',
         scale: !opts.zero,
+        boundaryGap: opts.log || opts.zero ? undefined : ['3%', '6%'],
         splitNumber: small ? 4 : 5,
         position: 'right',
         axisLabel: {
@@ -221,7 +222,7 @@ export function lines(
       ],
       series: items.map(({ label, xs, color }, i) => {
         const c = color || seriesColor(i),
-          byDate = xs.length === dates.length ? null : new Map(xs)
+          byDate = xs.every(([day], j) => day === dates[j]) && xs.length === dates.length ? null : new Map(xs)
         return {
           type: 'line',
           name: label,
@@ -231,12 +232,12 @@ export function lines(
           showSymbol: false,
           itemStyle: { color: c },
           lineStyle: {
-            width: i ? (small ? 1.05 : 1.35) : small ? 1.35 : 1.65,
+            width: opts.main && !i ? 2.15 : small ? 1.65 : 1.9,
             color: c,
             join: 'round',
             cap: 'round',
           },
-          emphasis: { focus: 'series', lineStyle: { width: 'inherit' } },
+          emphasis: { focus: 'none', lineStyle: { width: 2.8 } },
           areaStyle:
             i || (!opts.main && items.length > 1)
               ? undefined

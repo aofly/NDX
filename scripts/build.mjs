@@ -93,12 +93,14 @@ mkdirSync('dist', { recursive: true })
 const page = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="application-name" content="远观"><meta name="version" content="${version}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="先认知，后投资。研究全球九项资产的历史表现、指数构成、估值与定投。">
+<meta name="description" content="先认知 后投资。研究全球九项资产的历史表现、指数构成、估值与定投。">
 <title>远观 · 全球资产认知与长期投资研究</title><link rel="icon" type="image/svg+xml" sizes="any" href="${logo}">
 <style>@font-face{font-family:Inter;src:url(data:font/woff2;base64,${font});font-weight:100 900;font-display:swap}
 ${read('src/style.css')}</style></head><body>
 <template id="brand-mark">${mark}</template>
-<header></header><main></main><footer></footer><dialog></dialog>
+<header></header><section class="market-strip" aria-label="最新参考行情" hidden>
+<div class="market-strip-label"><span>最新参考行情</span><span class="market-index-links"></span><a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener">行情由 TradingView 提供 ↗</a></div>
+<iframe id="market-quotes" title="TradingView 市场参考行情" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="market-offline">当前离线，可继续查看已归档的历史数据。</p></section><main></main><footer></footer><dialog aria-labelledby="dialog-title"></dialog>
 <noscript>请启用 JavaScript 以查看行情并计算投资指标。</noscript>
 <script type="application/json" id="data" data-updated="${updatedAt}" data-h10="${h10Through ?? ''}">${JSON.stringify({ ...research, prices: all, members, latest }).replaceAll('<', '\\u003c')}</script>
 <script>${bundle.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>

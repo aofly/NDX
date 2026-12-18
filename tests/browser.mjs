@@ -13,6 +13,10 @@ try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const p = await browser.newPage({ viewport: { width: 1440, height: 940 } })
   p.setDefaultTimeout(10000)
+  // Keep product regression checks independent of the provider's network and market hours.
+  await p.context().route('https://www.tradingview-widget.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Quote frame</title>' }),
+  )
   const errors = []
   p.on('pageerror', (e) => {
     errors.push(e)
@@ -91,6 +95,7 @@ try {
       hasTouch: width < 500,
     })
     screen.on('pageerror', (e) => errors.push(e))
+    await screen.context().route('https://www.tradingview-widget.com/**', (route) => route.abort())
     await screen.goto(url)
     await screen.locator('[data-period="36"]').click()
     await screen.waitForSelector('#chart svg')
@@ -107,6 +112,24 @@ try {
     assert.equal(+(await screen.getAttribute('#chart', 'data-len')), snapshot.prices.SPX.length)
     await screen.close()
   }
+  const widgetSymbols = () => p.getAttribute('#market-quotes', 'src').then((src) =>
+    JSON.parse(decodeURIComponent(new URL(src).hash.slice(1))).symbols.map((item) => item.proName),
+  )
+  assert.equal((await widgetSymbols()).length, 7)
+  assert.equal(await p.locator('.market-index-links a').count(), 2)
+  await click('[data-asset=GOLD]')
+  await click('.quote-meta [data-basis=CNY]')
+  const [date, fx] = snapshot.prices.CNY.at(-1)
+  const gold = new Map(snapshot.prices.GOLD).get(date)
+  assert.equal(await p.locator('.asof time').innerText(), date)
+  assert.equal(await p.locator('.quote strong').innerText(), (gold * fx).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }))
+  assert.ok((await widgetSymbols()).includes('FX_IDC:XAUCNY'))
+  assert.ok((await widgetSymbols()).includes('FX_IDC:XAGCNY'))
+  await click('.quote-meta [data-basis=local]')
+  await click('[data-asset=NDX]')
   await p.context().setOffline(true)
   for (const a of ['log', 'events', 'expand', 'expand', 'log', 'dates']) await click('[data-do=' + a + ']')
   await p.fill('[name=a]', '2021-12-31')

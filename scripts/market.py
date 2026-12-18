@@ -1,4 +1,4 @@
-"""Daily history, index constituents and indicative quotes have different clocks."""
+"""Collect and validate independently published historical and research series."""
 
 import csv
 import json
@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
+from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
 from . import update as u
@@ -20,7 +21,6 @@ CN = {
     "STAR": ("000688", "000688CNY01", 50),
 }
 BASE = "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/"
-FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
 BEIJING = ZoneInfo("Asia/Shanghai")
 NOW = datetime.now(BEIJING)
 CLOSE = (NOW.date() - timedelta(days=int(NOW.hour < 17))).isoformat()
@@ -35,14 +35,10 @@ def save(name, data):
     if path.exists() and json.loads(path.read_text()) == data:
         print(name, "unchanged")
         return
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace(
-            "],[", "],\n["
-        )
-        + "\n"
-    )
-    os.replace(tmp, path)
+    content = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    with NamedTemporaryFile("w", encoding="utf-8", dir=DATA, suffix=".tmp", delete=False) as tmp:
+        tmp.write(content.replace("],[", "],\n[") + "\n")
+    os.replace(tmp.name, path)
     print(name, "validated and saved")
 
 
@@ -110,24 +106,20 @@ def csi(code, start, pe=None):
     return out
 
 
-def macro(code):
-    rows = csv.reader(u.fetch(FRED + code).splitlines())
-    if next(rows) != ["observation_date", code]:
-        raise ValueError("CPI format changed")
-    return {d: float(v) for d, v in rows if v not in ("", ".") and d <= u.END}
+def research_snapshot():
+    return json.loads((DATA / "research.json").read_text(encoding="utf-8"))
 
 
-def research():
-    old = json.loads((DATA / "research.json").read_text())
-    data = {"prices": {}, "total": {}, "cpi": {}, "shiller": [], "pe": {}}
+def index_history():
+    data = research_snapshot()
     for k, (code, tr, _) in CN.items():
         for group, ticker in [("prices", code), ("total", tr)]:
-            prev = old[group][k]
+            prev = data[group][k]
             start = prev[-40][0]
             ratios = {}
             fresh = csi(ticker, start, ratios)
             if group == "prices":
-                data["pe"][k] = combine(old["pe"][k], ratios, CLOSE, 20, 16, 0.40)
+                data["pe"][k] = combine(data["pe"][k], ratios, CLOSE, 20, 16, 0.40)
             data[group][k] = combine(prev, fresh, CLOSE, 25, 16)
         if [r[0] for r in data["prices"][k]] != [r[0] for r in data["total"][k]]:
             raise ValueError(f"{k} total return calendar differs")
@@ -135,14 +127,24 @@ def research():
     for k in CN:
         if {d for d, p in data["prices"][k]} != {d for d in cal if d >= data["prices"][k][0][0]}:
             raise ValueError(k + " calendar mismatch")
+    save("research", data)
+
+
+def silver_history():
+    data = research_snapshot()
     feed = u.fetch(
         "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_SI=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAG"
     )
     rows = json.loads(feed[feed.index("([") + 1 : feed.rindex("])") + 1])
     silver = u.series((r["date"], float(r["close"])) for r in rows if r["date"] <= u.END)
-    data["prices"]["SILVER"] = combine(old["prices"]["SILVER"], silver, u.END, 4800)
-    data["total"]["NDX"] = combine(old["total"]["NDX"], u.fred("NASDAQXNDX"), u.END, 6500)
-    sp = old["total"]["SPX"]
+    data["prices"]["SILVER"] = combine(data["prices"]["SILVER"], silver, u.END, 4800)
+    save("research", data)
+
+
+def returns_history():
+    data = research_snapshot()
+    data["total"]["NDX"] = combine(data["total"]["NDX"], u.fred("NASDAQXNDX"), u.END, 6500)
+    sp = data["total"]["SPX"]
     start = int(datetime.fromisoformat(sp[-40][0]).replace(tzinfo=timezone.utc).timestamp())
     end = int(datetime.now(timezone.utc).timestamp())
     res = json.loads(
@@ -157,30 +159,57 @@ def research():
         (datetime.fromtimestamp(t, timezone.utc).date().isoformat(), round(p, 2)) for t, p in quotes if p
     ]
     data["total"]["SPX"] = combine(sp, u.series(r for r in rows if r[0] <= u.END), u.END, 25)
-    for currency in ["USD", "CNY"]:
-        prev = old["cpi"][currency]
-        if currency == "USD":
-            data["cpi"][currency] = combine(prev, macro("CPIAUCNS"), u.END, 1300, 95)
-        else:
-            # The archived OECD series stopped in April 2025. Chain the BIS CPI at that month.
-            source = u.fetch("https://stats.bis.org/api/v1/data/WS_LONG_CPI/M.CN.628?format=csv")
-            raw = {
-                r["TIME_PERIOD"] + "-01": float(r["OBS_VALUE"])
-                for r in csv.DictReader(source.splitlines())
-                if r["REF_AREA"] == "CN" and r["UNIT_MEASURE"] == "628"
-            }
-            base = "2025-04-01"
-            scale = dict(prev)[base] / raw[base]
-            fresh = {d: round(p * scale, 8) for d, p in raw.items() if d > base}
-            fresh = {base: dict(prev)[base], **fresh}
-            data["cpi"][currency] = combine(prev, fresh, u.END, 12, 125)
+    save("research", data)
+
+
+def us_cpi():
+    data = research_snapshot()
+    code = "CUUR0000SA0"
+    report = json.loads(u.fetch(f"https://api.bls.gov/publicAPI/v2/timeseries/data/{code}"))
+    if report["status"] != "REQUEST_SUCCEEDED":
+        raise ValueError("BLS did not publish a valid CPI response")
+    (feed,) = report["Results"]["series"]
+    if feed["seriesID"] != code:
+        raise ValueError("Unexpected BLS CPI series")
+    observations = [
+        (row["year"] + "-" + row["period"][1:] + "-01", float(row["value"]))
+        for row in feed["data"] if row["value"] != "-" and re.fullmatch(r"M(0[1-9]|1[0-2])", row["period"])
+    ]
+    if len(dict(observations)) != len(observations):
+        raise ValueError("Duplicate BLS observation")
+    data["cpi"]["USD"] = combine(data["cpi"]["USD"], dict(sorted(observations)), u.END, 12, 75, 0.15)
+    print(f'BLS {code}: {data["cpi"]["USD"][-1]}')
+    save("research", data)
+
+
+def china_cpi():
+    data = research_snapshot()
+    prev = data["cpi"]["CNY"]
+    # The archived OECD series stopped in April 2025. Chain BIS at that month.
+    source = u.fetch("https://stats.bis.org/api/v1/data/WS_LONG_CPI/M.CN.628?format=csv")
+    raw = {
+        r["TIME_PERIOD"] + "-01": float(r["OBS_VALUE"])
+        for r in csv.DictReader(source.splitlines())
+        if r["REF_AREA"] == "CN" and r["UNIT_MEASURE"] == "628"
+    }
+    base = "2025-04-01"
+    scale = dict(prev)[base] / raw[base]
+    fresh = {d: round(p * scale, 8) for d, p in sorted(raw.items()) if d > base}
+    fresh = {base: dict(prev)[base], **fresh}
+    data["cpi"]["CNY"] = combine(prev, fresh, u.END, 12, 125, 0.15)
+    save("research", data)
+
+
+def shiller_history():
+    data = research_snapshot()
     rows = list(csv.DictReader(u.fetch("https://datahub.io/core/s-and-p-500/r/data.csv").splitlines()))
-    sh = {d: [p, div, eps, cape] for d, p, div, eps, cape in old["shiller"]}
+    sh = {d: [p, div, eps, cape] for d, p, div, eps, cape in data["shiller"]}
+    fresh = []
     for row in rows:
         d = iso(row["Date"])
         if d < "1928-01-01" or d[:7] >= u.TODAY.isoformat()[:7]:
             continue
-        if not old["shiller"] or d >= old["shiller"][-6][0]:
+        if d >= data["shiller"][-6][0]:
             values = [
                 float(row[k]) if row[k] else None for k in ["SP500", "Dividend", "Earnings", "PE10"]
             ]
@@ -190,8 +219,14 @@ def research():
                 or any(v is not None and not math.isfinite(v) for v in values)
             ):
                 raise ValueError("Invalid Shiller data")
+            fresh.append(d)
             sh[d] = [v if v is not None else prev for v, prev in zip(values, sh.get(d, [None] * 4))]
-    if len(rows) < 1000 or (u.TODAY - date.fromisoformat(max(sh))).days > 105:
+    if (
+        len(rows) < 1000
+        or not fresh
+        or max(fresh) < data["shiller"][-1][0]
+        or (u.TODAY - date.fromisoformat(max(fresh))).days > 105
+    ):
         raise ValueError("Incomplete Shiller data")
     data["shiller"] = [[d, *v] for d, v in sorted(sh.items())]
     save("research", data)
@@ -200,50 +235,6 @@ def research():
 def qt(codes):
     raw = u.download("https://qt.gtimg.cn/q=" + ",".join(codes)).decode("gb18030")
     return {line.split("=")[0][2:]: line.split("~") for line in raw.splitlines() if "~" in line}
-
-
-def latest():
-    tickers = dict(NDX="usNDX", SPX="usINX", **{k: "sh" + v[0] for k, v in CN.items()})
-    quotes = qt(list(tickers.values()) + ["fxsUSDCNY", "fxsXAGUSD", "fxsXAUUSD"])
-    out = {}
-    for k, ticker in tickers.items():
-        r = quotes[ticker]
-        fmt = "%Y%m%d%H%M%S" if k in CN else "%Y-%m-%d %H:%M:%S"
-        tz = BEIJING if k in CN else ZoneInfo("America/New_York")
-        t = datetime.strptime(r[30], fmt).replace(tzinfo=tz)
-        out[k] = [t.astimezone(BEIJING).isoformat(), float(r[3]), float(r[4])]
-    raw = u.download(
-        "https://hq.sinajs.cn/list=hf_XAG,hf_XAU,fx_susdcny", {"Referer": "https://finance.sina.com.cn/"}
-    ).decode("gb18030")
-    for key, symbol in [("SILVER", "hf_XAG"), ("GOLD", "hf_XAU"), ("CNY", "fx_susdcny")]:
-        r = raw.split(symbol + '="')[1].split('"')[0].split(",")
-        stamp, value, prev = (
-            (r[-1] + " " + r[0], r[1], r[3]) if key == "CNY" else (r[12] + " " + r[6], r[0], r[7])
-        )
-        out[key] = [
-            datetime.fromisoformat(stamp).replace(tzinfo=BEIJING).isoformat(),
-            float(value),
-            float(prev),
-        ]
-    old = json.loads((DATA / "latest.json").read_text()) if (DATA / "latest.json").exists() else {}
-    for key, (stamp, p, q) in out.items():
-        age = NOW - datetime.fromisoformat(stamp)
-        if not (
-            0 < p < 1e7
-            and 0 < q < 1e7
-            and abs(p / q - 1) < 0.30
-            and -timedelta(minutes=5) <= age < timedelta(days=16)
-        ):
-            raise ValueError(f"Invalid quote {key}")
-        if (
-            key in old
-            and abs(p / old[key][1] - 1) > 0.4
-            and (NOW - datetime.fromisoformat(old[key][0])).days < 3
-        ):
-            raise ValueError(f"Unexpected quote change {key}")
-        if key in old and stamp < old[key][0]:
-            raise ValueError(f"Quote went backwards {key}")
-    save("latest", out)
 
 
 def sheet(code, kind):
@@ -465,16 +456,18 @@ def members(region):
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1] if len(sys.argv) > 1 else "daily"
-    if mode == "latest":
-        latest()
-    elif mode == "fx":
-        u.main(fx_only=True)
-    elif mode == "daily":
-        u.main()
-    elif mode == "research":
-        research()
-    elif mode in ("cn", "us"):
-        members(mode)
-    else:
-        raise SystemExit("Expected fx, daily, research, cn, us or latest")
+    jobs = {
+        "fx": lambda: u.main(fx_only=True),
+        "daily": lambda: u.main(skip_fx=True),
+        "research": index_history,
+        "silver": silver_history,
+        "returns": returns_history,
+        "us-cpi": us_cpi,
+        "cn-cpi": china_cpi,
+        "cape": shiller_history,
+        "cn": lambda: members("cn"),
+        "us": lambda: members("us"),
+    }
+    if len(sys.argv) != 2 or sys.argv[1] not in jobs:
+        raise SystemExit("Expected one feed: " + ", ".join(jobs))
+    jobs[sys.argv[1]]()

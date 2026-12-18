@@ -1,10 +1,9 @@
-import { last, days, deflate, range, moving, ratio, stats, type Series } from './finance.ts'
+import { last, deflate, range, moving, ratio, stats, type Series } from './finance.ts'
 import { seriesColor, lines, num, percent, tone, clearCharts, paint } from './chart.ts'
 import {
   assets,
   keys,
   prices,
-  latest,
   names,
   equities,
   convert,
@@ -36,6 +35,8 @@ import {
   valuation,
 } from './research.ts'
 import { backtest, plan, savePlan, resetPlan } from './invest.ts'
+import { isMetal, indexQuotes, quoteLink, syncQuotes } from './quotes.ts'
+import { historicalStatus, researchStatus } from './status.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(query: string) => document.querySelector<T>(query)!
 const modal = $<HTMLDialogElement>('dialog')
@@ -80,23 +81,25 @@ function header() {
   const dark = appearance.theme === 'dark'
   const red = appearance.marketColors === 'red-up'
   $('header').innerHTML =
-    `<div class="bar"><button class="brand" data-go="0">${$('#brand-mark').innerHTML}<strong>远观</strong></button><span class="slogan">先认知，后投资。</span>
+    `<div class="bar"><button class="brand" data-go="0">${$('#brand-mark').innerHTML}<strong>远观</strong></button><span class="slogan">先认知 <wbr>后投资</span>
  <nav>${pages.map((name, i) => `<button data-go="${i}" ${page === i ? 'aria-current="page"' : ''}>${icon(navIcons[i])}${name}</button>`).join('')}</nav>
- <div class="tools"><button class="status" data-do="sources" aria-label="数据说明">${icon('Database', 16)}<span>数据说明</span></button><em></em>${button('marketColors', red ? '红涨绿跌，切换为绿涨红跌' : '绿涨红跌，切换为红涨绿跌', 'marketColors')}${button('theme', dark ? '浅色主题' : '深色主题', dark ? 'Sun' : 'Moon')}</div></div>`
+ <div class="tools"><button class="status" data-do="sources" aria-label="数据状态">${icon('Database', 16)}<span>数据状态</span></button><em></em>${button('marketColors', red ? '红涨绿跌，切换为绿涨红跌' : '绿涨红跌，切换为红涨绿跌', 'marketColors')}${button('theme', dark ? '浅色主题' : '深色主题', dark ? 'Sun' : 'Moon')}</div></div>`
 }
 const ranges = () =>
   `<div class="ranges">${periods.map(([v, l]) => `<button data-period="${v}" class="${!dates && period === v ? 'active' : ''}">${l}</button>`).join('')}<button data-do="dates" aria-label="自定义日期" title="自定义日期" class="${dates ? 'active' : ''}">${icon('CalendarDays', 16)}</button></div>`
+const metalBasis = () => tabs('basis', { local: '美元', CNY: '人民币' }, s.basis)
+const yuan = () => s.basis === 'CNY'
+const unit = (key: Key) =>
+  isMetal(key) ? (yuan() ? '人民币 / 金衡盎司' : '美元 / 金衡盎司') : key === 'CNY' ? '人民币 / 美元' : '点'
 const basis = () => tabs('basis', { local: '原币', CNY: '人民币' }, s.basis)
 const reinvest = () => tabs('dividend', { price: '价格', total: '全收益' }, dividend ? 'total' : 'price')
 const dateStr = (xs: Series) => (xs.length ? xs[0][0] + ' — ' + last(xs)[0] : '无共同报价')
-const when = (stamp: string) => stamp.slice(0, 16).replace('T', ' ')
 function home() {
-  const [stamp, value, prev] = latest[k],
+  const [day, value] = last(full),
+    prev = full.at(-2)![1],
     change = ratio(prev, value),
-    cls = tone(change)
-  const [day, close] = last(prices[k]),
+    cls = tone(change),
     digit = moneyDigits(k)
-  const age = days(stamp.slice(0, 10), new Date().toISOString().slice(0, 10))
   const indicators = [50, 200]
     .filter((n) => ma.has(n))
     .map((n) => ({
@@ -110,10 +113,11 @@ function home() {
     k === 'GOLD' ? '午后基准' : k === 'CNY' ? 'H.10 日值' : k === 'SILVER' ? '现货日线' : '日线收盘'
   return `<div class="dashboard"><section class="panel focus ${expanded ? 'expanded' : ''}"><div class="quotehead"><div>${selector(k)}
  <div class="quote"><strong>${num(value, digit)}</strong><span class="${cls}">${value > prev ? '+' : ''}${num(value - prev, digit)}</span><b class="${cls}">${icon(change >= 0 ? 'ArrowUpRight' : 'ArrowDownRight', 16)}${percent(change)}</b></div>
- <div class="asof"><i class="${age > 4 ? 'stale' : ''}"></i>${age > 4 ? '待更新' : k === 'GOLD' || k === 'SILVER' ? '现货参考' : k === 'CNY' ? '在岸参考' : '延时报价'} · ${when(stamp)} 北京时间</div></div>
+ <div class="asof"><time datetime="${day}">${day}</time> · ${dailyNote} · ${unit(k)}</div></div>
  <div class="actions">${button('csv', '导出 CSV', 'Download')}${button('expand', expanded ? '退出全屏' : '放大图表', expanded ? 'Minimize2' : 'Maximize2')}</div></div>
- ${toolbar}<div id="chart" data-len="${selected.length}">${lines([{ label: names[k], xs: selected }, ...indicators], { log, main: true, events: showEvents ? events : undefined, digits: digit })}</div>
- <div class="graphnote"><span>${dailyNote} · ${dateStr(selected)}</span><span>${day} &nbsp; ${num(close, digit)} ${k === 'CNY' ? '人民币' : equities.includes(k) ? '点' : '美元 / 盎司'}</span></div>
+ <div class="quote-meta"><a href="${quoteLink(k, yuan())}" target="_blank" rel="noopener">查看最新参考价 ${icon('ArrowUpRight', 14)}</a>${isMetal(k) ? metalBasis() : ''}</div>
+ ${toolbar}<div id="chart" data-len="${selected.length}">${lines([{ label: names[k] + ' · ' + unit(k), xs: selected, color: seriesColor(keys.indexOf(k)) }, ...indicators], { log, main: true, events: showEvents ? events : undefined, digits: digit })}</div>
+ <div class="graphnote"><span>${dateStr(selected)}</span><span>${isMetal(k) && yuan() ? '历史折算 · 美元价格 × 美联储 H.10' : unit(k)}</span></div>
  ${metrics([
    ['区间收益', percent(m.total), tone(m.total)],
    ['复合年化', percent(m.cagr), tone(m.cagr)],
@@ -122,7 +126,7 @@ function home() {
    ['区间最高', num(m.high, digit)],
    ['区间最低', num(m.low, digit)],
  ])}</section>
- ${watchlist(k, rank)}</div>${returnsView(k, false, offset)}`
+ ${watchlist(k, rank)}</div>${returnsView(k, false, offset, full)}`
 }
 function research() {
   const top = tabs(
@@ -142,7 +146,8 @@ function research() {
     '<div class="controls">' +
     tabs('inflation', { nominal: '名义', actual: '扣通胀' }, realReturns ? 'actual' : 'nominal') +
     (equities.includes(k) ? reinvest() : '') +
-    (k !== 'CNY' && assets[k][2] !== '中国' ? basis() : '') +
+    (isMetal(k) ? metalBasis() : k !== 'CNY' && assets[k][2] !== '中国' ? basis() : '') +
+    (isMetal(k) && yuan() ? note('人民币历史金额按美元价格 × 美联储 H.10 汇率折算。序列截至 ' + last(nominal)[0] + '。') : '') +
     '</div></div>' +
     (realReturns
       ? note(
@@ -159,7 +164,7 @@ function research() {
       controls +
       returnsView(k, true, 0, xs) +
       note(
-        '以相邻年末或月末最后一个有效报价计算。首个不完整年份不单列全年收益，当前年截至最近观测。点击年度卡片查看原币价格行情。',
+        '以相邻年末或月末最后一个有效报价计算。首个不完整年份不单列全年收益，当前年截至最近观测。点击年度卡片查看价格行情。',
       )
     )
   return (
@@ -174,9 +179,21 @@ function research() {
   )
 }
 function render() {
+  const focused = document.activeElement
+  const attributes = focused?.tagName === 'BUTTON'
+    ? [...focused.attributes].filter(({ name }) => name.startsWith('data-'))
+    : focused && ['INPUT', 'SELECT'].includes(focused.tagName) && focused.hasAttribute('name')
+      ? [focused.getAttributeNode('name')!]
+      : []
+  const focusSelector = attributes.length && focused?.closest('header, main, footer')
+    ? focused.tagName + attributes.map(({ name, value }) => '[' + name + '="' + CSS.escape(value) + '"]').join('')
+    : ''
   clearCharts()
   header()
-  full = prices[k]
+  full = isMetal(k) && yuan() ? convert(k, 'CNY', false) : prices[k]
+  const strip = $('.market-strip')
+  strip.hidden = page !== 0 || expanded
+  if (page === 0) syncQuotes(yuan())
   selected = range(full, period, dates)
   if (page === 0 && selected.length < 2) {
     dates = undefined
@@ -214,68 +231,38 @@ function render() {
               '</small></div>' +
               backtest(period, dates, dividend))
   $('footer').innerHTML =
-    '<span>远观 &nbsp; · &nbsp; 先认知，后投资。</span><button data-do="sources">数据来源与计算口径 ' +
+    '<span>远观 &nbsp; · &nbsp; 先认知 <wbr>后投资</span><button data-do="sources">数据来源与计算口径 ' +
     icon('ChevronRight', 13) +
     '</button><span>仅供研究，历史表现不代表未来收益</span>'
   document.body.classList.toggle('full', expanded)
   paint()
+  if (focusSelector) $(focusSelector)?.focus({ preventScroll: true })
   const selectedRow = $<HTMLElement>('.watchrow.chosen')
   if (selectedRow && innerWidth <= 920)
     selectedRow.parentElement!.scrollLeft =
       selectedRow.offsetLeft - selectedRow.parentElement!.offsetLeft - 10
 }
 function dialog(title: string, html: string) {
+  if (modal.open) return
   modal.innerHTML =
-    '<div class="heading"><h2>' + title + '</h2>' + button('close', '关闭', 'X') + '</div>' + html
+    '<div class="heading"><h2 id="dialog-title">' + title + '</h2>' + button('close', '关闭', 'X') + '</div>' + html
   modal.showModal()
 }
 function sources() {
-  const anchor = (url: string, title: string) =>
-    '<a target="_blank" rel="noopener noreferrer" href="' + url + '">' + title + ' ↗</a>'
-  const source = (key: Key) =>
-    key === 'GOLD'
-      ? anchor('https://www.gold.org/goldhub/data/gold-prices', '世界黄金协会 · 伦敦 PM')
-      : key === 'SILVER'
-        ? anchor('https://finance.sina.com.cn/futures/quotes/XAG.shtml', '新浪财经 · 伦敦银')
-        : ['CNY', 'NDX', 'SPX'].includes(key)
-          ? anchor(
-              'https://fred.stlouisfed.org/series/' +
-                (key === 'NDX' ? 'NASDAQ100' : key === 'SPX' ? 'SP500' : 'DEXCHUS'),
-              'FRED · ' + (key === 'NDX' ? 'Nasdaq' : key === 'SPX' ? 'S&P DJI' : 'H.10'),
-            )
-          : anchor(
-              'https://www.csindex.com.cn/#/indices/family/detail?indexCode=' + assets[key][1],
-              '中证指数',
-            )
+  const h10 = $('#data').dataset.h10
   dialog(
-    '数据来源与计算口径',
-    table(
-      ['资产', '日线来源', '首次观测', '最新行情', '日线条数', '参考报价 · 北京时间', '日线状态'],
-      keys.map((key) => {
-        const xs = prices[key],
-          q = latest[key]
-        const stale = days(last(xs)[0], new Date().toISOString().slice(0, 10)) > (key === 'CNY' ? 16 : 7)
-        return [
-          names[key],
-          source(key),
-          xs[0][0],
-          last(xs)[0],
-          num(xs.length, 0),
-          when(q[0]),
-          stale ? '待检查' : '正常',
-        ]
-      }),
-    ) +
-      `<div class="explain"><h3>两套行情，独立更新</h3><p>最近参考报价时间 ${when(
-        Object.values(latest)
-          .map((r) => r[0])
-          .sort()
-          .at(-1)!,
-      )}（北京）。腾讯证券提供六个指数，新浪提供贵金属现货、在岸人民币。报价可能延迟，日涨跌对比供应商昨收。历史图表与统计只使用完整日线。状态按距今 7 天、汇率 16 天检查，并非实时交易状态。</p>
- <p>原四项日线快照 <time datetime="${updated}">${new Date(updated).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</time>（北京）。${$('#data').dataset.h10 ? '美元兑人民币已与美联储 H.10 核对至 ' + $('#data').dataset.h10 + '。' : ''}NDX 在 1986 年前及 2002-01-29、SPX 较早历史由 Yahoo Finance 补录。重叠以 FRED 为准，标普正式发布前为前身数据。USD/CNY 为美联储纽约午间汇率，按周发布。中证A500 的两条缺值由东方财富补充。发布前的回溯数据不可直接视作实盘表现。</p>
- <h3>成分与估值</h3><p>${anchor('https://stockanalysis.com/list/sp-500-stocks/', 'Stock Analysis')} 美股权重、价格及涨跌按采集日标记，Nasdaq 提供市值、行业及纳指名单核对。中证样本与月末权重分别更新，腾讯证券提供 A 股行情，行业参考中证行业子指数并按主营补充。中证估值表与月报、${anchor('https://datahub.io/core/s-and-p-500', 'Shiller 月度数据')}口径不同。缺失值显示为 —。</p>
- <h3>研究口径</h3><p>默认价格指数不含分红。全收益采用 NASDAQXNDX、Yahoo Finance ^SP500TR 和中证对应全收益指数，假设分红再投入。汇率用同日或此前最近 8 天内观测，不作未来填充。实际购买力采用 FRED 美国 CPIAUCNS 或中国 CHNCPIALLMINMEI（2025 年 4 月后按 BIS 中国 CPI 月度变化衔接），按月事后折算。复合年化按 365.2425 天，不满一年不年化；日收益样本标准差按 252 日年化。历史盈利比例按正收益样本计。</p>
- <p>各数据版权归权利人所有。研究用途不代表取得公开展示、抓取或分发许可。所有结果只用于历史分析。</p></div>`,
+    '数据状态',
+    `<p class="status-intro">TradingView 行情栏随网页打开或刷新在浏览器内更新。纳斯达克100和标普500通过指数供应商的行情页查看。逐项打开可查看行情时间与市场状态，报价可能实时、延迟或停留在收盘。</p>
+      <h3>市场行情</h3><p class="status-intro">日线快照 <time datetime="${updated}">${new Date(updated).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</time>（北京时间）</p>` +
+      table(['资产', '最新参考行情', '历史来源', '最新历史观测', '历史周期'], historicalStatus(yuan()), 'data-status') +
+      `<details open><summary>成分、全收益与宏观数据</summary>` +
+      table(['数据', '来源', '观测日期', '发布或采集周期'], researchStatus(), 'data-status') +
+      `</details><details><summary>历史口径与换算</summary><div class="explain">
+      <p>${h10 ? '美联储 H.10 已交叉核验至 ' + h10 + '。' : ''}「观测较早」按数据发布周期判断，节假日和发布延迟会影响时间。</p>
+      <p>日线与盘中报价独立。黄金历史使用伦敦午后基准，白银使用现货日线。人民币历史金额用美元价乘以当日或此前最近 8 天内的 H.10 汇率，且不超过最后一个汇率观测日。人民币盘中金银使用 TradingView 的 XAUCNY、XAGCNY 报价，两个渠道的时点和定价口径各自独立。</p>
+      <p>NDX 在 1986 年前及 2002-01-29、SPX 较早历史由 Yahoo Finance 补录。重叠以 FRED 为准，标普正式发布前为前身数据。中证A500 的两条缺值由东方财富补充。发布前的回溯历史属于模拟数据。</p>
+      <p>默认价格指数剔除分红。全收益使用 NASDAQXNDX、Yahoo Finance ^SP500TR 和中证对应全收益指数，假设分红再投入。美国 CPI 采用未季调 CPI，中国 CPI 从 OECD 衔接至 BIS 月度变化，按月事后折算。复合年化按 365.2425 天计算，样本满一年才年化。年化波动率采用日收益样本标准差与 252 日交易假设。</p>
+      </div></details>`,
   )
 }
 function go(index: number) {
@@ -297,12 +284,12 @@ function toggle(field: Pref) {
 function csv() {
   const maps = [...ma].map((n) => new Map(moving(full, n)))
   const content = [
-    '日期,' + names[k] + [...ma].map((n) => ',MA' + n).join(''),
+    '日期,' + names[k] + ' (' + unit(k) + ')' + [...ma].map((n) => ',MA' + n).join(''),
     ...selected.map(([d, p]) => [d, p, ...maps.map((m) => m.get(d)?.toFixed(4) ?? '')].join(',')),
   ].join('\r\n')
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['\uFEFF' + content], { type: 'text/csv' }))
-  a.download = '远观-' + k + '.csv'
+  a.download = '远观-' + k + (isMetal(k) ? (yuan() ? '-CNY' : '-USD') : '') + '.csv'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
@@ -423,10 +410,25 @@ document.addEventListener('submit', (e) => {
   }
   render()
 })
+modal.addEventListener('click', (e) => {
+  if (e.target !== modal) return
+  const { left, right, top, bottom } = modal.getBoundingClientRect()
+  if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) modal.close()
+})
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && expanded && !modal.open) {
     expanded = false
     render()
   }
 })
+$('.market-index-links').innerHTML = Object.entries(indexQuotes).map(([key, url]) =>
+  `<a href="${url}" target="_blank" rel="noopener">${names[key as Key]} ${icon('ArrowUpRight', 12)}</a>`,
+).join('')
+function networkStatus() {
+  $('.market-strip').classList.toggle('offline', !navigator.onLine)
+  if (navigator.onLine) syncQuotes(yuan())
+}
+window.addEventListener('online', networkStatus)
+window.addEventListener('offline', networkStatus)
+networkStatus()
 render()

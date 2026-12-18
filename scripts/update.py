@@ -181,7 +181,7 @@ def merge(key, previous, fresh, *, board=False):
     return dict(ordered)
 
 
-def main(*, fx_only=False):
+def main(*, fx_only=False, skip_fx=False):
     snapshot = json.loads(SNAP.read_text())
     old = snapshot['prices']
     if set(old) != set(FEEDS):
@@ -190,7 +190,7 @@ def main(*, fx_only=False):
     for key, (code, *_) in FEEDS.items():
         print(f'Checking {key}', flush=True)
         previous = series(old[key])
-        if fx_only and key != 'CNY':
+        if (fx_only and key != 'CNY') or (skip_fx and key == 'CNY'):
             data[key] = previous
             continue
         if fx_only:

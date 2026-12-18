@@ -82,11 +82,16 @@ export function icon(name: keyof typeof icons, size = 18) {
     )
     .join('')}</svg>`
 }
-const logos: Partial<Record<Key, string>> = {
-  NDX: '<path fill="#26c7ed" d="M1 25 7 7h7L8 25ZM21 4h7l-6 18h-7z"/><path d="M8 7h6l8 15h-7Z" fill="#118bb8"/>',
-  SPX: '<rect x="1" y="2" width="27" height="25" rx="5" fill="#eb394c"/><text x="14.5" y="18.5" fill="#fff" text-anchor="middle" font-size="11.5" letter-spacing="-.7" font-weight="850">S&amp;P</text>',
-  GOLD: '<path d="M5 10 18 4l6 1 4 7-14 7-13-2Z" fill="#c7840a"/><path d="M5 10 18 4l6 1-13 6Z" fill="#fff0a6"/><path d="m11 11 13-6 4 7-14 7Z" fill="#f7b926"/><path d="m5 10 6 1 3 8-13-2Z" fill="#ffd566"/><path d="m1 21 13 2 14-7v4l-14 7-13-2Z" fill="#f8bb30"/>',
-  CNY: '<circle cx="11" cy="11" r="10" fill="#8d72fa"/><circle cx="19" cy="19" r="10" fill="#b49aff" stroke="var(--panel)" stroke-width="1.4"/><path d="M13 7c-5-2-7 3-3 4l1 .3M11 5v2M16 15l3 4 3-4m-3 4v5m-3-4h6m-6 2h6" stroke="white" stroke-width="1.5" fill="none" stroke-linecap="round"/>',
+const marks: Record<Key, string> = {
+  NDX: '<path d="M8 21V9l14 12V9M8 13l4-4m6 12 4-4"/>',
+  SPX: '<path d="M9 9h12M9 15h12M9 21h12"/><path d="M5 9h.01m-.01 6h.01m-.01 6h.01"/>',
+  CSI300: '<path d="M5 20h20M8 16v-4m7 4V8m7 8v-6"/>',
+  A500: '<path d="m6 21 9-13 9 13M10 17h10"/>',
+  CSI500: '<path d="M6 18h5v4H6zm7-5h5v9h-5zm7-5h5v14h-5z"/>',
+  STAR: '<path d="M15 6v18m-9-9h18M9 9l12 12M9 21 21 9"/>',
+  GOLD: '<path d="M7 13h16l3 8H4zM10 9h10"/>',
+  SILVER: '<path d="m15 6 8 8-8 9-8-9zM7 14h16"/>',
+  CNY: '<path d="m9 8 6 7 6-7m-6 7v9m-6-9h12m-12 4h12"/>',
 }
 export function metrics(fields: [string, string, string?][]) {
   return `<div class="metrics">${fields.map(([name, val, cls]) => `<div><span>${name}</span><strong class="${cls || ''}">${val}</strong></div>`).join('')}</div>`
@@ -143,25 +148,7 @@ export function returnsView(asset: Key, full: boolean, offset: number, xs: Serie
    <div class="legend"><span>单位 %</span><span>亏损</span><span class="gradient"></span><span>盈利</span></div></section></div>`
 }
 export function logo(k: Key) {
-  const metal =
-    k === 'SILVER'
-      ? logos.GOLD!.replace(
-          /#[\da-f]{6}/gi,
-          (c) =>
-            ({
-              '#c7840a': '#788ba5',
-              '#fff0a6': '#e4edfc',
-              '#f7b926': '#adbed6',
-              '#ffd566': '#c6d6e9',
-              '#f8bb30': '#98a9c2',
-            })[c] || c,
-        )
-      : null
-  const badge =
-    logos[k] ||
-    metal ||
-    `<rect x="1" y="1" width="28" height="28" rx="8" fill="${assets[k][3]}"/><text x="15" y="18.8" font-size="${k === 'A500' ? 9 : 11}" text-anchor="middle" font-weight="800" fill="white">${({ CSI300: '300', CSI500: '500', STAR: '50', A500: 'A500' } as Record<string, string>)[k]}</text>`
-  return '<svg class="logo" viewBox="0 0 30 30" aria-hidden="true">' + badge + '</svg>'
+  return `<svg class="logo" viewBox="0 0 30 30" aria-hidden="true" style="--asset:var(--series-${keys.indexOf(k)})"><rect width="30" height="30" rx="8" fill="var(--asset)" fill-opacity=".13"/><g fill="none" stroke="var(--asset)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${marks[k]}</g></svg>`
 }
 export const moneyDigits = (k: Key) => (k === 'CNY' ? 4 : k === 'SILVER' ? 3 : 2)
 export const delta = (v: number, n = 2) => '<span class="' + tone(v) + '">' + percent(v, n) + '</span>'
@@ -183,18 +170,18 @@ export function selector(k: Key, list = keys, field = 'asset') {
   return `<label class="picker">${logo(k)}<strong>${names[k]}</strong><small>${assets[k][1]}</small>${icon('ChevronDown')}<select aria-label="切换资产" name="${field}">${options(Object.fromEntries(list.map((x) => [x, names[x]])), k)}</select></label>`
 }
 export function watchlist(active: Key, year = false) {
-  return `<aside class="panel watch"><div class="heading"><h2>${icon('Globe2', 20)}全球市场</h2><button class="plain" data-do="rank">${year ? '年内涨跌' : '日涨跌'} ${icon('ArrowUpDown', 14)}</button></div><div class="watchbody">${keys
+  return `<aside class="panel watch"><div class="heading"><h2>${icon('Globe2', 20)}九项资产</h2><button class="plain" data-do="rank">${year ? '年内涨跌' : '日涨跌'} ${icon('ArrowUpDown', 14)}</button></div><div class="watchbody">${keys
     .map((k) => {
       const xs = prices[k],
         [d, v, p] = latest[k],
-        change = year
-          ? ratio(xs.filter(([s]) => s.slice(0, 4) < d.slice(0, 4)).at(-1)![1], last(xs)[1])
-          : ratio(p, v)
-      return `<button class="watchrow ${active === k ? 'chosen' : ''}" data-asset="${k}" aria-pressed="${active === k}" title="${names[k]} · 北京时间 ${d.slice(0, 16).replace('T', ' ')} · 近60个日线报价">${logo(k)}<span class="wt">${names[k]}<small>${assets[k][1]}</small></span>${spark(xs.slice(-60), tone(change))}<span class="wq">${num(v, moneyDigits(k))}${delta(change)}</span></button>`
+        [day, close] = last(xs),
+        prior = xs.findLast(([date]) => date.slice(0, 4) < day.slice(0, 4)),
+        change = year ? (prior ? ratio(prior[1], close) : NaN) : ratio(p, v)
+      return `<button class="watchrow ${active === k ? 'chosen' : ''}" data-asset="${k}" aria-pressed="${active === k}" title="${names[k]} · 归档参考价 · 北京时间 ${d.slice(0, 16).replace('T', ' ')} · 近60个日线报价">${logo(k)}<span class="wt">${names[k]}<small>${assets[k][1]}</small></span>${spark(xs.slice(-60), tone(change))}<span class="wq">${num(v, moneyDigits(k))}${delta(change)}</span></button>`
     })
     .join(
       '',
-    )}</div><button class="watchfoot" data-do="sources">${icon('Clock', 13)}延时报价 · 北京时间 ${Object.values(
+    )}</div><button class="watchfoot" data-do="sources">${icon('Clock', 13)}归档参考价 · 北京时间 ${Object.values(
     latest,
   )
     .map((r) => r[0])

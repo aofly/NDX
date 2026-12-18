@@ -270,7 +270,7 @@ export function composition(k: Key) {
         note(
           `${
             us
-              ? '美元 · 美股名单与行情按采集日期展示，供应商未标明成交时点。按发行人合并多股类市值。'
+              ? '美元 · 美股名单与行情按采集日期展示，供应商未标明成交时点。发行人总市值对多股类去重。'
               : '人民币 · 沪深行情 ' +
                 rows
                   .map((r) => r[8])
@@ -517,7 +517,7 @@ export function comparison(period: number, custom: string[] | undefined, dividen
         ['区间中位', num(distribution(xs)!.median)],
       ]) +
         lines([{ label: '金银比', xs }], { main: true }) +
-        note('一盎司黄金可兑换的白银盎司数。只取共同报价日，伦敦金午后价和现货银收盘价并非同一时点。'),
+        note('一金衡盎司黄金对应的白银金衡盎司数。只取共同报价日，伦敦金午后价和现货银收盘价并非同一时点。'),
     )
   }
   const pick = s.compare
@@ -535,6 +535,7 @@ export function comparison(period: number, custom: string[] | undefined, dividen
   if (xs[0].length < 3) return control + warn('共同报价不足，请调整资产或日期。')
   const curves = xs.map((r, i) => ({
     label: names[pick[i]],
+    color: css('series-' + keys.indexOf(pick[i])),
     xs: r.map(([d, p]): [string, number] => [d, ratio(r[0][1], p)]),
   }))
   return (
@@ -547,7 +548,7 @@ export function comparison(period: number, custom: string[] | undefined, dividen
             xs[0][0][0] +
             ' 至 ' +
             last(xs[0])[0] +
-            '。原币对比不含跨币种折算，非同步收市会影响相关性。',
+            '。' + (s.basis === 'CNY' ? '境外资产按美联储 H.10 汇率折算为人民币。' : '各资产使用原计价币种。') + '非同步收市会影响相关性。',
         ),
     ) +
     section(

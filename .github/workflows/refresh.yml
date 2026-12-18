@@ -2,26 +2,24 @@ name: Refresh market data
 on:
   push:
     branches: [main]
-    paths: [package.json, scripts/update.py, .github/workflows/refresh.yml]
+    paths: [package.json, 'scripts/**', .github/workflows/refresh.yml]
   schedule:
-    - cron: '19 1 * * 2,3' # Fed H.10 weekly publication and holiday catch-up
-    - cron: '37 4 * * 2-6' # Original index / gold / FX archive
-    - cron: '37 10 * * 1-6' # Supplemental daily history after the A-share close
-    - cron: '23 9 * * 1-5' # China constituents
-    - cron: '43 2 * * 2-6' # US constituents
-    - cron: '13 */3 * * 1-5' # Indicative snapshots
-    - cron: '13 0 * * 6'
+    - cron: '37 10 * * 1-5' # China daily history after the close
+    - cron: '37 6 * * 2-6' # US / London daily history after the latest session
+    - cron: '19 1 * * 3' # H.10 weekly release, including Monday US holidays
+    - cron: '23 11 * * 5' # Index constituent snapshots
+    - cron: '29 20 17 * *' # US CPI and Shiller monthly
+    - cron: '41 10 26 * *' # BIS monthly
   workflow_dispatch:
     inputs:
       feed:
-        description: Select an authorized feed or just validate the existing data
+        description: Validate stored snapshots or check a published feed
         type: choice
         default: check
-        options: [check, fx, daily, research, cn, us, latest]
+        options: [check, fx, us-cpi, daily, research, silver, returns, cn-cpi, cape, cn, us]
 
 permissions:
   contents: write
-  issues: write
 concurrency:
   group: market-refresh
   cancel-in-progress: false
@@ -31,89 +29,125 @@ jobs:
     if: >-
       github.ref_name == github.event.repository.default_branch &&
       (github.event_name != 'schedule' ||
-       (github.event.schedule == '19 1 * * 2,3' && vars.MARKET_DATA_ENABLED != 'false') ||
-       vars.MARKET_DATA_ENABLED == 'true')
+       (vars.MARKET_DATA_ENABLED != 'false' &&
+       (vars.MARKET_DATA_ENABLED == 'true' ||
+       github.event.schedule == '19 1 * * 3' ||
+       github.event.schedule == '29 20 17 * *')))
+    timeout-minutes: 20
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      FEED: >-
-        ${{ inputs.feed ||
-            ((github.event_name == 'push' || github.event.schedule == '19 1 * * 2,3') && 'fx') ||
-            (github.event.schedule == '37 4 * * 2-6' && 'daily') ||
-            (github.event.schedule == '37 10 * * 1-6' && 'research') ||
-            (github.event.schedule == '23 9 * * 1-5' && 'cn') ||
-            (github.event.schedule == '43 2 * * 2-6' && 'us') || 'latest' }}
     steps:
-      - name: Select permitted data and restrict changed files
+      - name: Select sources
         id: scope
         env:
+          REQUESTED: ${{ inputs.feed }}
+          TRIGGER: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
           ENABLED: ${{ vars.MARKET_DATA_ENABLED }}
           AUTHORIZED: ${{ vars.MARKET_FEEDS }}
+        shell: bash
         run: |
-          case "$FEED" in
-            check) echo 'Validating stored snapshots only'; exit 0 ;;
-            fx|daily) file=data/prices.json ;;
-            research) file=data/research.json ;;
-            us|cn) file=data/members.json ;;
-            latest) file=data/latest.json ;;
+          case "$TRIGGER:$SCHEDULE" in
+            push:) feeds='fx us-cpi' ;;
+            workflow_dispatch:) feeds="$REQUESTED" ;;
+            'schedule:37 10 * * 1-5') feeds='research' ;;
+            'schedule:37 6 * * 2-6') feeds='daily returns silver' ;;
+            'schedule:19 1 * * 3') feeds='fx' ;;
+            'schedule:23 11 * * 5') feeds='cn us' ;;
+            'schedule:29 20 17 * *') feeds='us-cpi cape' ;;
+            'schedule:41 10 26 * *') feeds='cn-cpi' ;;
             *) exit 1 ;;
           esac
-          if [[ "$FEED" == fx && "$ENABLED" != false ]] ||
-             [[ "$ENABLED" == true && ",$AUTHORIZED," == *",$FEED,"* ]]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo "snapshot=$file" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Feed $FEED disabled. Validating stored snapshots only."
-          fi
+          selected=()
+          for feed in $feeds; do
+            case "$feed" in
+              check) continue ;;
+              fx|us-cpi) [[ "$ENABLED" != false ]] || continue ;;
+              daily|research|silver|returns|cn-cpi|cape|cn|us)
+                if [[ "$ENABLED" != true || ",$AUTHORIZED," != *",$feed,"* ]]; then
+                  echo "::notice::Skipping $feed because its publication scope is disabled."
+                  continue
+                fi ;;
+              *) exit 1 ;;
+            esac
+            selected+=("$feed")
+          done
+          echo "feeds=${selected[*]}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v6
+        if: github.event_name != 'schedule' || steps.scope.outputs.feeds != ''
         with:
           ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-node@v6
+        if: github.event_name != 'schedule' || steps.scope.outputs.feeds != ''
         with:
           node-version-file: '.node-version'
           cache: npm
       - uses: actions/setup-python@v6
+        if: github.event_name != 'schedule' || steps.scope.outputs.feeds != ''
         with:
           python-version: '3.12'
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install constituent file readers
-        if: steps.scope.outputs.enabled == 'true' && (env.FEED == 'cn' || env.FEED == 'us')
+      - name: Prepare constituent readers
+        if: contains(format(' {0} ', steps.scope.outputs.feeds), ' cn ') || contains(format(' {0} ', steps.scope.outputs.feeds), ' us ')
         run: |
           python -m pip install -r scripts/requirements.txt
-          if [ "$FEED" = cn ] && ! command -v pdftotext; then
-            sudo apt-get update -qq
-            sudo apt-get install -y poppler-utils
+          if ! command -v pdftotext; then
+            sudo apt-get update -qq && sudo apt-get install -y poppler-utils
           fi
-      - name: Refresh authorized feed
-        if: steps.scope.outputs.enabled == 'true'
-        run: python -m scripts.market "$FEED"
-      - run: npm test
-      - run: npm run build
-      - name: Save verified observations
-        if: steps.scope.outputs.enabled == 'true'
+      - name: Check published observations
+        id: collect
+        if: steps.scope.outputs.feeds != ''
+        env:
+          FEEDS: ${{ steps.scope.outputs.feeds }}
         run: |
-          git add -- "${{ steps.scope.outputs.snapshot }}"
+          failed=()
+          for feed in $FEEDS; do
+            echo "::group::$feed"
+            case "$feed" in
+              fx|daily) snapshot=data/prices.json ;;
+              cn|us) snapshot=data/members.json ;;
+              *) snapshot=data/research.json ;;
+            esac
+            if python -m scripts.market "$feed"; then
+              git add -- "$snapshot"
+              echo "- $feed checked successfully" >> "$GITHUB_STEP_SUMMARY"
+            else
+              failed+=("$feed")
+              git restore -- "$snapshot"
+              echo "::error::Source $feed failed. Its existing data was retained."
+              echo "- $feed failed validation" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::endgroup::"
+          done
+          echo "failed=${failed[*]}" >> "$GITHUB_OUTPUT"
+      - name: Determine whether to validate
+        if: github.event_name != 'schedule' || steps.scope.outputs.feeds != ''
+        id: validate
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]] || ! git diff --cached --quiet; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate tested data and build
+        if: steps.validate.outputs.needed == 'true'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+          npm run build
+      - name: Publish verified observations
+        if: steps.scope.outputs.feeds != ''
+        run: |
           if git diff --cached --quiet; then
-            echo "No changes in $FEED. No deployment needed." >> "$GITHUB_STEP_SUMMARY"
+            echo 'No data changed. No deployment triggered.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "data: refresh $FEED observations"
+          git commit -m 'data: refresh verified market observations'
           git push origin "HEAD:$GITHUB_REF"
-          echo "Verified $FEED snapshot pushed at $(git rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
-      - name: Report failures in a single GitHub issue
-        if: failure()
+          echo "Pushed $(git rev-parse HEAD) for Vercel Git deployment." >> "$GITHUB_STEP_SUMMARY"
+      - name: Surface collection failures
+        if: always() && steps.collect.outputs.failed != ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          FAILED: ${{ steps.collect.outputs.failed }}
         run: |
-          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          echo "::error::行情更新或构建失败，请检查 $url"
-          title='[远观] 行情更新或构建失败'
-          number=$(gh issue list --author 'github-actions[bot]' --state open --json number,title --jq '.[] | select(.title=="[远观] 行情更新或构建失败") | .number' | head -1)
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --body "再次失败。查看运行日志 $url"
-          else
-            gh issue create --title "$title" --body "请检查运行日志 $url 。修复后重新运行工作流，确认数据校验和构建通过后关闭此问题。"
-          fi
+          echo "::error::Check the source logs for $FAILED."
+          exit 1
