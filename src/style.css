@@ -12,8 +12,10 @@
   --blue: #5397ff;
   --tint: #192f50;
   --tag: #3179ed;
-  --up: #27d4a0;
-  --down: #ff697e;
+  --green: #27d4a0;
+  --red: #ff697e;
+  --up: var(--red);
+  --down: var(--green);
   --space: 20px;
   --pad: 24px;
   --max: 1360px;
@@ -38,8 +40,12 @@
   --grid: #dae3f0;
   --blue: #256fec;
   --tint: #e5f0ff;
-  --up: #008861;
-  --down: #db3852;
+  --green: #008861;
+  --red: #db3852;
+}
+:root[data-market-colors='green-up'] {
+  --up: var(--green);
+  --down: var(--red);
 }
 * {
   box-sizing: border-box;
@@ -78,7 +84,7 @@ button {
     color 0.15s,
     border-color 0.15s;
 }
-button:hover,
+button:where(:not(.year)):hover,
 a:hover {
   color: var(--blue);
 }
@@ -221,6 +227,10 @@ em {
 .icon:hover {
   background: var(--soft);
 }
+.preferences {
+  display: flex;
+  gap: 8px;
+}
 .tools .icon {
   width: 32px;
   height: 32px;
@@ -265,8 +275,8 @@ footer {
   display: inline-block;
 }
 .asof i {
-  background: var(--up);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--up) 10%, transparent);
+  background: var(--green);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 10%, transparent);
 }
 .cards {
   display: grid;
@@ -546,6 +556,7 @@ section {
   grid-template-columns: repeat(auto-fit, minmax(147px, 1fr));
 }
 .year {
+  transition: box-shadow 0.15s;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -745,7 +756,7 @@ select,
 }
 #dates p {
   margin: 0;
-  color: var(--down);
+  color: var(--red);
 }
 #dates button {
   grid-column: 1/-1;

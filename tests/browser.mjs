@@ -17,6 +17,48 @@ try {
   const click = (selector) => page.locator(selector).first().click({ timeout: 4000 })
   const nav = (i) => click(`nav [data-go="${i}"]`)
   await page.goto('http://127.0.0.1:' + server.address().port)
+  const toggleColors = () => click('[data-do=marketColors]')
+  const style = (selector, property = 'color') =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property)
+  const checkPalette = async (up, down, green) => {
+    assert.equal(await style('[data-do=marketColors] path:first-child', 'stroke'), up)
+    assert.equal(await style('[data-do=marketColors] path:last-child', 'stroke'), down)
+    assert.equal(await style('.asof i', 'background-color'), green)
+    assert.equal(await style('.year.up'), up)
+    assert.equal(await style('.year.down polyline', 'stroke'), down)
+    assert.equal(await style('.metrics .down'), down)
+    assert.equal(await style('.asset .spark polyline', 'stroke'), await style('.change'))
+    const gradient = await style('.gradient', 'background-image')
+    assert.ok(gradient.includes(down) && gradient.indexOf(down) < gradient.indexOf(up))
+  }
+  const red = 'rgb(255, 105, 126)',
+    green = 'rgb(39, 212, 160)'
+  const lightRed = 'rgb(219, 56, 82)',
+    lightGreen = 'rgb(0, 136, 97)'
+  await checkPalette(red, green, green)
+  const heat = await style('.heat td.up', 'background-color')
+  const metrics = await page.innerText('.metrics')
+  await toggleColors()
+  await checkPalette(green, red, green)
+  assert.notEqual(await style('.heat td.up', 'background-color'), heat)
+  assert.equal(await page.innerText('.metrics'), metrics)
+  await click('[data-do=theme]')
+  await page.reload()
+  await checkPalette(lightGreen, lightRed, lightGreen)
+  await nav(2)
+  await page.waitForSelector('#chart svg')
+  assert.equal(await style('#wash stop', 'stop-color'), lightRed)
+  await toggleColors()
+  assert.equal(await style('#wash stop', 'stop-color'), lightGreen)
+  assert.equal(await style('#chart path[stroke-width="2"]', 'stroke'), lightGreen)
+  await page.reload()
+  await checkPalette(lightRed, lightGreen, lightGreen)
+  await click('[data-do=theme]')
+  await checkPalette(red, green, green)
+  assert.equal(await style('.heat td.up', 'background-color'), heat)
   await page.context().setOffline(true)
   for (const action of ['theme', 'log', 'expand', 'expand', 'dates']) await click(`[data-do=${action}]`)
   await page.fill('[name=a]', '2021-12-31')
@@ -41,6 +83,9 @@ try {
   await nav(5)
   await page.selectOption('[name=currency]', 'CNY')
   await page.fill('[name=amount]', '2000')
+  await toggleColors()
+  assert.equal(await page.inputValue('[name=amount]'), '2000')
+  assert.equal(await page.inputValue('[name=currency]'), 'CNY')
   await click('#invest button')
   assert.match(await page.innerText('.metrics'), /¥/)
   for (const width of [320, 390, 650, 860, 1024, 1260]) {

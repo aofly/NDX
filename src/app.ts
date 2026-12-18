@@ -59,15 +59,41 @@ let compare: Key[] = ['NDX', 'SPX', 'GOLD']
 const averages = new Set<number>()
 let chart: Chart | undefined
 let source: Series, selection: Series
-let theme = 'dark'
-try {
-  theme = localStorage.getItem('theme') || theme
-} catch {}
+// Both preferences are applied at the root so existing charts and form state stay intact.
+const modes = { theme: ['dark', 'light'], marketColors: ['red-up', 'green-up'] } as const
+type Preference = keyof typeof modes
+const appearance = document.documentElement.dataset
+for (const key of Object.keys(modes) as Preference[]) {
+  const [defaultValue, alternate] = modes[key]
+  appearance[key] = defaultValue
+  try {
+    if (localStorage.getItem(key) === alternate) appearance[key] = alternate
+  } catch {} // Storage may be disabled for local files.
+}
+function togglePreference(key: Preference) {
+  const [first, second] = modes[key]
+  const value = appearance[key] === first ? second : first
+  appearance[key] = value
+  try {
+    localStorage.setItem(key, value)
+  } catch {} // Keep the current session usable even when storage is unavailable.
+  header()
+  $(`[data-do="${key}"]`).focus({ preventScroll: true })
+}
 function header() {
-  document.documentElement.dataset.theme = theme
+  const dark = appearance.theme === 'dark'
+  const colorLabel =
+    appearance.marketColors === 'red-up'
+      ? '涨跌配色：当前红涨绿跌，切换为绿涨红跌'
+      : '涨跌配色：当前绿涨红跌，切换为红涨绿跌'
   $('header').innerHTML = `<div class="top"><button class="brand" data-go="0">${brand}</button>
     <nav>${pages.map((p, i) => `<button data-go="${i}" ${page === i ? 'aria-current="page"' : ''}>${p}</button>`).join('')}</nav>
-    <div class="tools"><button data-do="sources">${icon('Database', 16)}数据说明</button><em></em>${button('theme', theme === 'dark' ? '浅色主题' : '深色主题', theme === 'dark' ? 'Sun' : 'Moon')}</div></div>`
+    <div class="tools"><button data-do="sources">${icon('Database', 16)}数据说明</button><em></em>
+      <div class="preferences">
+        ${button('marketColors', colorLabel, 'marketColors')}
+        ${button('theme', dark ? '浅色主题' : '深色主题', dark ? 'Sun' : 'Moon')}
+      </div>
+    </div></div>`
   const current = $('nav [aria-current]'),
     nav = $('nav')
   nav.scrollLeft = current.offsetLeft - nav.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2
@@ -427,11 +453,8 @@ document.addEventListener('click', (e) => {
   }
   switch (a.do) {
     case 'theme':
-      theme = theme === 'dark' ? 'light' : 'dark'
-      try {
-        localStorage.setItem('theme', theme)
-      } catch {}
-      header()
+    case 'marketColors':
+      togglePreference(a.do)
       return
     case 'close':
       modal.close()

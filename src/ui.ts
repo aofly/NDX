@@ -21,7 +21,12 @@ import {
 } from 'lucide'
 import { type Series, last, calendar, ratio } from './finance.ts'
 import { percent, num, spark } from './chart.ts'
+const marketColors: IconNode = [
+  ['path', { d: 'M6.5 20V4m-4 4 4-4 4 4', stroke: 'var(--up)', 'stroke-width': '2.4' }],
+  ['path', { d: 'M17.5 4v16m-4-4 4 4 4-4', stroke: 'var(--down)', 'stroke-width': '2.4' }],
+]
 const icons = {
+  marketColors,
   Sun,
   Moon,
   Database,
