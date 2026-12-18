@@ -1,0 +1,59 @@
+name: Refresh market data
+on:
+  schedule:
+    - cron: '37 4 * * 2-6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: market-refresh
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.MARKET_DATA_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.node-version'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Refresh authorized feeds
+        if: vars.MARKET_DATA_ENABLED == 'true'
+        run: npm run update
+      - run: npm test
+      - run: npm run build
+      - name: Save verified observations
+        if: vars.MARKET_DATA_ENABLED == 'true'
+        run: |
+          if git diff --quiet -- data/prices.json; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/prices.json
+          git commit -m "data: refresh daily market observations"
+          git push origin "HEAD:$GITHUB_REF"
+      - name: Report failures in a single GitHub issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "::error::行情更新或构建失败，请检查 $url"
+          title='[NDX] 行情更新或构建失败'
+          number=$(gh issue list --author 'github-actions[bot]' --state open --json number,title --jq '.[] | select(.title=="[NDX] 行情更新或构建失败") | .number' | head -1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "再次失败。查看运行日志 $url"
+          else
+            gh issue create --title "$title" --body "请检查运行日志 $url 。修复后重新运行工作流，确认数据校验和构建通过后关闭此问题。"
+          fi

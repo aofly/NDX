@@ -1,0 +1,149 @@
+// A series contains sorted, unique ISO dates and strictly positive observations.
+export type Row = [string, number]
+export type Series = Row[]
+export const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86400000
+export const last = <T>(xs: T[]) => xs[xs.length - 1]
+export const ratio = (a: number, b: number) => b / a - 1
+export const annual = (a: Row, b: Row) => Math.pow(b[1] / a[1], 365.2425 / days(a[0], b[0])) - 1
+export function shift(d: string, months: number) {
+  const [y, m, day] = d.split('-').map(Number)
+  return new Date(
+    Date.UTC(y, m - 1 + months, Math.min(day, new Date(Date.UTC(y, m + months, 0)).getUTCDate())),
+  )
+    .toISOString()
+    .slice(0, 10)
+}
+export function floorIndex(xs: Series, at: string) {
+  let lo = -1,
+    hi = xs.length
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (xs[mid][0] <= at) lo = mid
+    else hi = mid
+  }
+  return lo
+}
+export function range(xs: Series, months: number, dates?: string[]) {
+  if (dates) return xs.filter(([d]) => d >= dates[0] && d <= dates[1])
+  if (!months) return xs
+  const end = last(xs)[0]
+  const start = months === -1 ? +end.slice(0, 4) - 1 + '-12-31' : shift(end, -months)
+  return xs.slice(Math.max(0, floorIndex(xs, start)))
+}
+export function moving(xs: Series, n: number) {
+  let sum = 0
+  const out: Series = []
+  xs.forEach(([d, v], i) => {
+    sum += v
+    if (i >= n) sum -= xs[i - n][1]
+    if (i >= n - 1) out.push([d, sum / n])
+  })
+  return out
+}
+type Episode = { start: string; bottom: string; end?: string; depth: number }
+export function declines(xs: Series) {
+  let peak = xs[0],
+    current: Episode | undefined
+  const episodes: Episode[] = []
+  const curve = xs.map(([d, v]): Row => {
+    if (v >= peak[1]) {
+      if (current) current.end = d
+      current = undefined
+      peak = [d, v]
+    }
+    const depth = ratio(peak[1], v)
+    if (depth < 0 && (!current || depth < current.depth)) {
+      if (!current) {
+        current = { start: peak[0], bottom: d, depth }
+        episodes.push(current)
+      }
+      current.depth = depth
+      current.bottom = d
+    }
+    return [d, depth]
+  })
+  episodes.sort((a, b) => a.depth - b.depth)
+  return { curve, episodes, worst: episodes[0]?.depth ?? 0 }
+}
+export function stats(xs: Series) {
+  const first = xs[0],
+    end = last(xs)
+  const returns = xs.slice(1).map(([, p], i) => ratio(xs[i][1], p))
+  const avg = returns.reduce((a, b) => a + b, 0) / returns.length
+  const vol = Math.sqrt((252 * returns.reduce((s, n) => s + (n - avg) ** 2, 0)) / (returns.length - 1))
+  return {
+    total: ratio(first[1], end[1]),
+    cagr: days(first[0], end[0]) < 365 ? NaN : annual(first, end),
+    dd: declines(xs).worst,
+    vol,
+    high: Math.max(...xs.map((r) => r[1])),
+    low: Math.min(...xs.map((r) => r[1])),
+  }
+}
+export function calendar(xs: Series, length: 4 | 7) {
+  const closes = new Map<string, number>()
+  for (const [d, v] of xs) closes.set(d.slice(0, length), v)
+  const out: Record<string, number> = {}
+  let prev: number | undefined
+  for (const [period, price] of closes) {
+    if (prev !== undefined) out[period] = ratio(prev, price)
+    prev = price
+  }
+  return out
+}
+export function rolling(xs: Series, years: number) {
+  const out: Series = []
+  for (const r of xs) {
+    const i = floorIndex(xs, shift(r[0], -12 * years))
+    if (i >= 0) out.push([r[0], annual(xs[i], r)])
+  }
+  return out
+}
+export function align(sets: Series[]) {
+  const maps = sets.map((s) => new Map(s))
+  const dates = sets[0].map((r) => r[0]).filter((d) => maps.every((m) => m.has(d)))
+  return maps.map((m) => dates.map((d): Row => [d, m.get(d)!]))
+}
+export function inCny(xs: Series, fx: Series) {
+  const out: Series = []
+  for (const [d, p] of xs) {
+    const i = floorIndex(fx, d)
+    if (i >= 0 && d <= last(fx)[0] && days(fx[i][0], d) <= 8) out.push([d, p * fx[i][1]])
+  }
+  return out
+}
+// All cash flows except the final liquidation are outflows. Solve the unique
+// money-weighted rate in log space so returns close to -100% remain stable.
+export function xirr(buys: Row[], end: Row) {
+  if (!buys.length || buys[0][0] === end[0]) return NaN
+  const terms = buys.map(([d, v]) => [days(d, end[0]) / 365, v])
+  let l = -50,
+    h = 50
+  for (let i = 0; i < 90; i++) {
+    const mid = (h + l) / 2
+    if (terms.reduce((a, [t, v]) => a + v * Math.exp(mid * t), 0) > end[1]) h = mid
+    else l = mid
+  }
+  return Math.expm1((l + h) / 2)
+}
+export function simulate(xs: Series, amount: number, day: number, fee: number) {
+  const buys: Series = [],
+    cost: Series = [],
+    value: Series = []
+  let units = 0,
+    paid = 0,
+    month = ''
+  for (const [d, p] of xs) {
+    if (month !== d.slice(0, 7) && +d.slice(8) >= day) {
+      month = d.slice(0, 7)
+      units += (amount * (1 - fee)) / p
+      paid += amount
+      buys.push([d, amount])
+    }
+    if (paid) {
+      cost.push([d, paid])
+      value.push([d, units * p])
+    }
+  }
+  return { buys, cost, value, paid, irr: xirr(buys, last(value)) }
+}
