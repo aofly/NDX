@@ -166,7 +166,7 @@ def merge(key, previous, fresh):
     return dict(ordered)
 
 
-def main():
+def main(*, fx_only=False):
     snapshot = json.loads(SNAP.read_text())
     old = snapshot['prices']
     if set(old) != set(FEEDS):
@@ -175,9 +175,12 @@ def main():
     for key, (code, *_) in FEEDS.items():
         print(f'Checking {key}', flush=True)
         previous = series(old[key])
+        if fx_only and key != 'CNY':
+            data[key] = previous
+            continue
         fresh = fred(code) if code else gold(previous)
         data[key] = merge(key, previous, fresh)
-        if key == 'CNY' and data[key] != previous:
+        if key == 'CNY' and (fx_only or data[key] != previous):
             verify_cny(data[key])
     # Both US indexes use the same sessions. One release can lag at the tail.
     ndx, spx = data['NDX'], data['SPX']
@@ -185,13 +188,21 @@ def main():
     missing = sorted(d for d in ndx.keys() ^ spx.keys() if first <= d <= last)
     if missing:
         raise ValueError(f'Index session mismatch on {missing[0]}')
-    if all(data[key] == dict(old[key]) for key in FEEDS):
+    h10 = snapshot.get('h10Through')
+    if fx_only or data['CNY'] != dict(old['CNY']):
+        h10 = max(data['CNY'])
+    changed = any(data[key] != dict(old[key]) for key in FEEDS)
+    if not changed and h10 == snapshot.get('h10Through'):
         print('No changes. Keeping the original snapshot and timestamp.')
         return
     # The time and all four series are committed in a single atomic replacement.
     stamp = datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+    # Certification alone must not change the price snapshot time.
+    if not changed:
+        stamp = snapshot['updatedAt']
+    verified = (',"h10Through":"' + h10 + '"') if h10 else ''
     with NamedTemporaryFile('w', dir=SNAP.parent, suffix='.tmp', delete=False) as tmp:
-        tmp.write('{"updatedAt":"' + stamp + '","prices":{\n')
+        tmp.write('{"updatedAt":"' + stamp + '"' + verified + ',"prices":{\n')
         for index, (key, rows) in enumerate(data.items()):
             if index:
                 tmp.write(',\n')

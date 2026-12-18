@@ -468,6 +468,8 @@ if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "daily"
     if mode == "latest":
         latest()
+    elif mode == "fx":
+        u.main(fx_only=True)
     elif mode == "daily":
         u.main()
     elif mode == "research":
@@ -475,4 +477,4 @@ if __name__ == "__main__":
     elif mode in ("cn", "us"):
         members(mode)
     else:
-        raise SystemExit("Expected daily, research, cn, us or latest")
+        raise SystemExit("Expected fx, daily, research, cn, us or latest")

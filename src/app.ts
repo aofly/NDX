@@ -272,7 +272,7 @@ function sources() {
           .sort()
           .at(-1)!,
       )}（北京）。腾讯证券提供六个指数，新浪提供贵金属现货、在岸人民币。报价可能延迟，日涨跌对比供应商昨收。历史图表与统计只使用完整日线。状态按距今 7 天、汇率 16 天检查，并非实时交易状态。</p>
- <p>原四项日线快照 <time datetime="${updated}">${new Date(updated).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</time>（北京）。NDX 在 1986 年前及 2002-01-29、SPX 较早历史由 Yahoo Finance 补录。重叠以 FRED 为准，标普正式发布前为前身数据。USD/CNY 为美联储纽约午间汇率，按周发布。中证A500 的两条缺值由东方财富补充。发布前的回溯数据不可直接视作实盘表现。</p>
+ <p>原四项日线快照 <time datetime="${updated}">${new Date(updated).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</time>（北京）。${$('#data').dataset.h10 ? '美元兑人民币已与美联储 H.10 核对至 ' + $('#data').dataset.h10 + '。' : ''}NDX 在 1986 年前及 2002-01-29、SPX 较早历史由 Yahoo Finance 补录。重叠以 FRED 为准，标普正式发布前为前身数据。USD/CNY 为美联储纽约午间汇率，按周发布。中证A500 的两条缺值由东方财富补充。发布前的回溯数据不可直接视作实盘表现。</p>
  <h3>成分与估值</h3><p>${anchor('https://stockanalysis.com/list/sp-500-stocks/', 'Stock Analysis')} 美股权重、价格及涨跌按采集日标记，Nasdaq 提供市值、行业及纳指名单核对。中证样本与月末权重分别更新，腾讯证券提供 A 股行情，行业参考中证行业子指数并按主营补充。中证估值表与月报、${anchor('https://datahub.io/core/s-and-p-500', 'Shiller 月度数据')}口径不同。缺失值显示为 —。</p>
  <h3>研究口径</h3><p>默认价格指数不含分红。全收益采用 NASDAQXNDX、Yahoo Finance ^SP500TR 和中证对应全收益指数，假设分红再投入。汇率用同日或此前最近 8 天内观测，不作未来填充。实际购买力采用 FRED 美国 CPIAUCNS 或中国 CHNCPIALLMINMEI（2025 年 4 月后按 BIS 中国 CPI 月度变化衔接），按月事后折算。复合年化按 365.2425 天，不满一年不年化；日收益样本标准差按 252 日年化。历史盈利比例按正收益样本计。</p>
  <p>各数据版权归权利人所有。研究用途不代表取得公开展示、抓取或分发许可。所有结果只用于历史分析。</p></div>`,

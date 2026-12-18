@@ -1,4 +1,6 @@
-# 远观
+# 远观 V2.0
+
+[生产站点](https://ndx-green.vercel.app/) · [版本记录](CHANGELOG.md) · [自动更新记录](https://github.com/aofly/NDX/actions/workflows/refresh.yml)
 
 **先认知，后投资。** 全球资产认知与长期投资研究平台。面向个人长期研究，提供历史观察、估值分析和投资实验，不提供交易信号或预测。
 
@@ -62,7 +64,7 @@ npm run test:browser
 
 ## 部署和自动更新
 
-**先解决数据许可，再开放访问。** Git 历史、HTML、CSV 和可访问的预览域名均可能分发完整数据。非商业个人研究、标注来源或免费访问不能代替自动采集和再分发授权。当前版本未取得额外授权。
+**公开范围与数据版权** Git 历史、HTML、CSV 和可访问的预览域名均可能分发完整数据。非商业个人研究、标注来源或免费访问不能代替自动采集和再分发授权。本项目没有随代码授予第三方数据再分发权，未核实全部来源已获额外许可。克隆、另行部署或引用前请逐项核对。公开仓库直接提供四份 JSON，构建文件也包含全部序列和成分表。
 
 | 来源 | 许可核查及处置 |
 | --- | --- |
@@ -83,18 +85,21 @@ git archive --format=zip --output=../yuanguan-source.zip HEAD -- . ':(exclude)da
 1. 从 Git 导入获准发布的仓库，根目录选仓库根、生产分支选 `main`。Cloudflare Pages 预设 None，Vercel 预设 Other。Node.js 24，安装 `npm ci`（包含开发依赖），构建 `npm run build`，输出 `dist`。仅 Vercel 读取 `vercel.json`，Pages 使用 `.node-version`。
 2. 开启原生 Git 自动构建，确保行情文件变更不会被忽略。配置部署失败通知和预览访问权限。网站不需要云函数、托管平台 CLI、令牌或外部运行时服务。
 3. 默认分支启用 Actions 和 Issues，确保规则允许内置令牌写入行情、创建和评论 Issue。先手动运行 **Refresh market data** 的 `check`，此操作只测试并构建已有数据。
-4. 逐组取得许可后，在仓库 **Settings → Secrets and variables → Actions → Variables** 中将 `MARKET_FEEDS` 设为获准的组名，多个使用英文逗号分隔且不留空格。将 `MARKET_DATA_ENABLED` 设为 `true` 才会启用。未获授权的组保持关闭。无须部署 Secrets。
-5. 手动选择已启用组，检查日志与变更。行情有变且测试、构建成功时，只提交四个 JSON 中发生变化的文件。到平台验证部署 SHA、行情日期和时间。GitHub 的机器人 push 不递归触发普通 Actions，平台通过 Git 应用独立接收事件。Vercel Hobby 私有仓库有作者限制，须实测机器人推送。
+4. 公开领域汇率组 `fx` 默认独立运行。其余组逐组取得许可后，在仓库 **Settings → Secrets and variables → Actions → Variables** 中将 `MARKET_FEEDS` 设为获准的组名，多个使用英文逗号分隔且不留空格。将 `MARKET_DATA_ENABLED` 设为 `true` 才会启用这些组。设为 `false` 可暂停所有自动取数，包括 `fx`。未获授权的组保持关闭。无须部署 Secrets。
+5. 手动选择已启用组，检查日志与变更。当行情或核验截止日变化且测试和构建成功时，只提交本组对应的单个 JSON。到平台验证部署 SHA、行情日期和时间。GitHub 的机器人 push 不递归触发普通 Actions，平台通过 Git 应用独立接收事件。Vercel Hobby 私有仓库有作者限制，须实测机器人推送。
 
 | 更新组 | 北京时间计划 | 更新内容 |
 | --- | --- | --- |
+| fx | 周二、周三 09:19，及主分支版本或工作流文件变更 | 只获取公开领域 DEXCHUS，与美联储 H.10 交叉核验。周三用于假期或发布延迟补查 |
 | daily | 周二至周六 12:37 | 原四项日线，含 WGC 黄金 |
 | research | 周一至周六 18:37 | 四项 A 股、现货银、六项全收益、历史滚动市盈率、CPI、Shiller |
 | cn | 周一至周五 17:23 | A 股名单、权重、估值、行业及行情 |
 | us | 周二至周六 10:43 | 美股成分、行业、权重和报价 |
 | latest | 周一至周五 UTC 每三小时第 13 分，另加周六 00:13 UTC | 九资产延迟快照，独立于日线 |
 
-本地按授权范围运行 `python3 -m scripts.market 组名`。cn 和 us 另需 `python3 -m pip install -r scripts/requirements.txt`，cn 需系统 `pdftotext`。本地命令直接取数，不读取 GitHub 变量。定时任务按 UTC 执行，可能排队，公开仓库连续 60 天没有活动时可能停调。全开每月约 270 次检查，实际部署取决于变更。留意 [Pages 免费构建限额](https://developers.cloudflare.com/pages/platform/limits/)、[Hobby 用途及流量](https://vercel.com/docs/plans/hobby) 和数据授权费用。
+本地按授权范围运行 `python3 -m scripts.market 组名`。cn 和 us 另需 `python3 -m pip install -r scripts/requirements.txt`，cn 需系统 `pdftotext`。本地命令直接取数，不读取 GitHub 变量。定时任务按 UTC 执行，可能排队，公开仓库连续 60 天没有活动时可能停调。全开每月约 280 次检查，实际部署取决于变更。留意 [Pages 免费构建限额](https://developers.cloudflare.com/pages/platform/limits/)、[Hobby 用途及流量](https://vercel.com/docs/plans/hobby) 和数据授权费用。
+
+`fx` 以 [美联储理事会](https://www.federalreserve.gov/disclaimer.htm) 公布的 H.10 为原始来源。首次通过时记录 `h10Through`，页面「数据说明」显示核验截止日。若只有核验标识变化，保持原始行情和快照时间不变。同一结果重复执行不会创建提交。该日期表示双方一致的最后观测日，不是任务运行时间。
 
 ### 失败保护与恢复
 

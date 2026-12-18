@@ -37,6 +37,8 @@ try {
       .evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), name)
   await p.goto(process.env.TEST_SITE_URL || 'http://127.0.0.1:' + server.address().port)
   assert.match(await p.title(), /远观/)
+  const version = JSON.parse(readFileSync('package.json')).version
+  assert.equal(await p.getAttribute('meta[name=version]', 'content'), version)
   assert.equal(await p.locator('.watchrow').count(), 9)
   await p.waitForSelector('#chart canvas')
   const heat = await style('.heat td.up', 'background-color')
@@ -46,7 +48,7 @@ try {
   assert.equal(await p.innerText('.metrics'), m)
   await click('[data-do=theme]')
   await p.reload()
-  assert.equal(await style('.quote .up'), 'rgb(52, 215, 172)')
+  assert.equal(await style('.year.up'), 'rgb(52, 215, 172)')
   assert.equal(await style('.year.down'), 'rgb(255, 116, 132)')
   await click('[data-do=theme]')
   await click('[data-do=marketColors]')

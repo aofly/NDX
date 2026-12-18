@@ -12,7 +12,9 @@ const bundle = await build({
 const font = readFileSync(
   'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
 ).toString('base64')
-const { prices, updatedAt } = JSON.parse(read('data/prices.json'))
+const { version } = JSON.parse(read('package.json'))
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid release version')
+const { prices, updatedAt, h10Through } = JSON.parse(read('data/prices.json'))
 if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt))) {
   throw new Error('Missing or invalid snapshot time')
 }
@@ -28,6 +30,7 @@ for (const key of ['NDX', 'SPX', 'GOLD', 'CNY']) {
   )
     throw new Error('Invalid observations: ' + key)
 }
+if (h10Through && h10Through !== prices.CNY.at(-1)[0]) throw Error('H.10 date mismatch')
 const research = JSON.parse(read('data/research.json'))
 const members = JSON.parse(read('data/members.json'))
 const latest = JSON.parse(read('data/latest.json'))
@@ -87,6 +90,7 @@ const licenses =
   read('node_modules/echarts/NOTICE')
 mkdirSync('dist', { recursive: true })
 const page = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="application-name" content="远观"><meta name="version" content="${version}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="先认知，后投资。研究全球九项资产的历史表现、指数构成、估值与定投。">
 <title>远观 · 全球资产认知与长期投资研究</title><link rel="icon" href="${logo}">
@@ -94,7 +98,7 @@ const page = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 ${read('src/style.css')}</style></head><body>
 <header></header><main></main><footer></footer><dialog></dialog>
 <noscript>请启用 JavaScript 以查看行情并计算投资指标。</noscript>
-<script type="application/json" id="data" data-updated="${updatedAt}">${JSON.stringify({ ...research, prices: all, members, latest }).replaceAll('<', '\\u003c')}</script>
+<script type="application/json" id="data" data-updated="${updatedAt}" data-h10="${h10Through ?? ''}">${JSON.stringify({ ...research, prices: all, members, latest }).replaceAll('<', '\\u003c')}</script>
 <script>${bundle.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>
 <!--${licenses.replaceAll('--', '__')}--></body></html>`
 writeFileSync('dist/index.html', page)

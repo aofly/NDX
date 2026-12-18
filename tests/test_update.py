@@ -130,3 +130,34 @@ class SnapshotTests(unittest.TestCase):
         with patch.object(update, 'fetch', return_value='{"chartData":{"lbma_pm_usd":[[0,100]]}}'):
             with self.assertRaisesRegex(ValueError, 'Wrong WGC date range'):
                 update.gold(self.old)
+
+    @patch('scripts.update.gold', side_effect=AssertionError('restricted feed'))
+    @patch('scripts.update.verify_cny')
+    @patch('scripts.update.fred')
+    def test_fx_only_confirms_once_and_then_does_not_commit(self, fred, verify, gold):
+        fred.return_value = self.old
+        update.main(fx_only=True)
+        first = self.file.read_bytes()
+        confirmed = json.loads(first)
+        self.assertEqual(confirmed['prices'], json.loads(self.before)['prices'])
+        self.assertEqual(confirmed['updatedAt'], json.loads(self.before)['updatedAt'])
+        self.assertEqual(confirmed['h10Through'], '2024-01-12')
+        fred.assert_called_once_with('DEXCHUS')
+        verify.assert_called_once_with(self.old)
+        update.main(fx_only=True)
+        self.assertEqual(first, self.file.read_bytes())
+        fred.return_value = self.new
+        update.main(fx_only=True)
+        updated = json.loads(self.file.read_bytes())
+        for key in ('NDX', 'SPX', 'GOLD'):
+            self.assertEqual(confirmed['prices'][key], updated['prices'][key])
+        self.assertEqual(updated['h10Through'], '2024-01-15')
+        self.assertEqual(dict(updated['prices']['CNY']), self.new)
+
+    @patch('scripts.update.verify_cny', side_effect=ValueError('release mismatch'))
+    @patch('scripts.update.fred')
+    def test_fx_only_rejects_mismatch_even_when_unchanged(self, fred, verify):
+        fred.return_value = self.old
+        with self.assertRaisesRegex(ValueError, 'release mismatch'):
+            update.main(fx_only=True)
+        self.assertEqual(self.file.read_bytes(), self.before)

@@ -1,6 +1,10 @@
 name: Refresh market data
 on:
+  push:
+    branches: [main]
+    paths: [package.json, .github/workflows/refresh.yml]
   schedule:
+    - cron: '19 1 * * 2,3' # Fed H.10 weekly publication and holiday catch-up
     - cron: '37 4 * * 2-6' # Original index / gold / FX archive
     - cron: '37 10 * * 1-6' # Supplemental daily history after the A-share close
     - cron: '23 9 * * 1-5' # China constituents
@@ -13,7 +17,7 @@ on:
         description: Select an authorized feed or just validate the existing data
         type: choice
         default: check
-        options: [check, daily, research, cn, us, latest]
+        options: [check, fx, daily, research, cn, us, latest]
 
 permissions:
   contents: write
@@ -24,21 +28,43 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.MARKET_DATA_ENABLED == 'true')
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      (github.event_name != 'schedule' ||
+       (github.event.schedule == '19 1 * * 2,3' && vars.MARKET_DATA_ENABLED != 'false') ||
+       vars.MARKET_DATA_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      FEED: ${{ inputs.feed || (github.event.schedule == '37 4 * * 2-6' && 'daily') || (github.event.schedule == '37 10 * * 1-6' && 'research') || (github.event.schedule == '23 9 * * 1-5' && 'cn') || (github.event.schedule == '43 2 * * 2-6' && 'us') || 'latest' }}
-      AUTHORIZED: ${{ vars.MARKET_FEEDS }}
+      FEED: >-
+        ${{ inputs.feed ||
+            ((github.event_name == 'push' || github.event.schedule == '19 1 * * 2,3') && 'fx') ||
+            (github.event.schedule == '37 4 * * 2-6' && 'daily') ||
+            (github.event.schedule == '37 10 * * 1-6' && 'research') ||
+            (github.event.schedule == '23 9 * * 1-5' && 'cn') ||
+            (github.event.schedule == '43 2 * * 2-6' && 'us') || 'latest' }}
     steps:
-      - name: Check authorized feeds
+      - name: Select permitted data and restrict changed files
         id: scope
-        if: vars.MARKET_DATA_ENABLED == 'true' && env.FEED != 'check'
+        env:
+          ENABLED: ${{ vars.MARKET_DATA_ENABLED }}
+          AUTHORIZED: ${{ vars.MARKET_FEEDS }}
         run: |
-          case ",$AUTHORIZED," in
-            *",$FEED,"*) echo "enabled=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "Feed $FEED disabled. Checking stored snapshots only." ;;
+          case "$FEED" in
+            check) echo 'Validating stored snapshots only'; exit 0 ;;
+            fx|daily) file=data/prices.json ;;
+            research) file=data/research.json ;;
+            us|cn) file=data/members.json ;;
+            latest) file=data/latest.json ;;
+            *) exit 1 ;;
           esac
+          if [[ "$FEED" == fx && "$ENABLED" != false ]] ||
+             [[ "$ENABLED" == true && ",$AUTHORIZED," == *",$FEED,"* ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "snapshot=$file" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Feed $FEED disabled. Validating stored snapshots only."
+          fi
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -66,12 +92,16 @@ jobs:
       - name: Save verified observations
         if: steps.scope.outputs.enabled == 'true'
         run: |
-          git add -- data/prices.json data/research.json data/members.json data/latest.json
-          if git diff --cached --quiet; then exit 0; fi
+          git add -- "${{ steps.scope.outputs.snapshot }}"
+          if git diff --cached --quiet; then
+            echo "No changes in $FEED. No deployment needed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m "data: refresh $FEED observations"
           git push origin "HEAD:$GITHUB_REF"
+          echo "Verified $FEED snapshot pushed at $(git rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
       - name: Report failures in a single GitHub issue
         if: failure()
         env:
