@@ -11,104 +11,142 @@ const server = createServer((req, res) => {
 })
 try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } })
+  const p = await browser.newPage({ viewport: { width: 1440, height: 940 } })
+  p.setDefaultTimeout(10000)
   const errors = []
-  page.on('pageerror', (e) => errors.push(e))
-  const click = (selector) => page.locator(selector).first().click({ timeout: 4000 })
-  const nav = (i) => click(`nav [data-go="${i}"]`)
-  await page.goto('http://127.0.0.1:' + server.address().port)
-  const toggleColors = () => click('[data-do=marketColors]')
-  const style = (selector, property = 'color') =>
-    page
-      .locator(selector)
-      .first()
-      .evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property)
-  const checkPalette = async (up, down, green) => {
-    assert.equal(await style('[data-do=marketColors] path:first-child', 'stroke'), up)
-    assert.equal(await style('[data-do=marketColors] path:last-child', 'stroke'), down)
-    assert.equal(await style('.asof i', 'background-color'), green)
-    assert.equal(await style('.year.up'), up)
-    assert.equal(await style('.year.down polyline', 'stroke'), down)
-    assert.equal(await style('.metrics .down'), down)
-    assert.equal(await style('.asset .spark polyline', 'stroke'), await style('.change'))
-    const gradient = await style('.gradient', 'background-image')
-    assert.ok(gradient.includes(down) && gradient.indexOf(down) < gradient.indexOf(up))
+  p.on('pageerror', (e) => {
+    errors.push(e)
+    console.error(e)
+  })
+  const click = (s) => p.locator(s).first().click()
+  const nav = (i) => click('nav [data-go="' + i + '"]')
+  const view = async (label) => {
+    const [width, w, invalid] = await p.evaluate(() => [
+      innerWidth,
+      document.body.scrollWidth,
+      /NaN|Infinity|undefined|\[object Object\]/.test(document.body.innerText),
+    ])
+    assert.equal(w, width, 'overflow on ' + label + ' at ' + width + 'px, actual ' + w)
+    assert.ok(!invalid, 'invalid values on ' + label)
+    assert.deepEqual(errors, [])
   }
-  const red = 'rgb(255, 105, 126)',
-    green = 'rgb(39, 212, 160)'
-  const lightRed = 'rgb(219, 56, 82)',
-    lightGreen = 'rgb(0, 136, 97)'
-  await checkPalette(red, green, green)
+  const style = (sel, name = 'color') =>
+    p
+      .locator(sel)
+      .first()
+      .evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), name)
+  await p.goto(process.env.TEST_SITE_URL || 'http://127.0.0.1:' + server.address().port)
+  assert.match(await p.title(), /远观/)
+  assert.equal(await p.locator('.watchrow').count(), 9)
+  await p.waitForSelector('#chart canvas')
   const heat = await style('.heat td.up', 'background-color')
-  const metrics = await page.innerText('.metrics')
-  await toggleColors()
-  await checkPalette(green, red, green)
+  const m = await p.innerText('.metrics')
+  await click('[data-do=marketColors]')
   assert.notEqual(await style('.heat td.up', 'background-color'), heat)
-  assert.equal(await page.innerText('.metrics'), metrics)
+  assert.equal(await p.innerText('.metrics'), m)
   await click('[data-do=theme]')
-  await page.reload()
-  await checkPalette(lightGreen, lightRed, lightGreen)
-  await nav(2)
-  await page.waitForSelector('#chart svg')
-  assert.equal(await style('#wash stop', 'stop-color'), lightRed)
-  await toggleColors()
-  assert.equal(await style('#wash stop', 'stop-color'), lightGreen)
-  assert.equal(await style('#chart path[stroke-width="2"]', 'stroke'), lightGreen)
-  await page.reload()
-  await checkPalette(lightRed, lightGreen, lightGreen)
+  await p.reload()
+  assert.equal(await style('.quote .up'), 'rgb(52, 215, 172)')
+  assert.equal(await style('.year.down'), 'rgb(255, 116, 132)')
   await click('[data-do=theme]')
-  await checkPalette(red, green, green)
+  await click('[data-do=marketColors]')
   assert.equal(await style('.heat td.up', 'background-color'), heat)
-  await page.context().setOffline(true)
-  for (const action of ['theme', 'log', 'expand', 'expand', 'dates']) await click(`[data-do=${action}]`)
-  await page.fill('[name=a]', '2021-12-31')
-  await page.fill('[name=b]', '2022-12-31')
+  await p.context().setOffline(true)
+  for (const a of ['log', 'events', 'expand', 'expand', 'log', 'dates']) await click('[data-do=' + a + ']')
+  await p.fill('[name=a]', '2021-12-31')
+  await p.fill('[name=b]', '2022-12-31')
   await click('#dates button')
-  assert.match(await page.innerText('.metrics'), /-32.97%/)
+  assert.match(await p.innerText('.metrics'), /-32.97%/)
   await click('[data-ma="50"]')
   await click('[data-ma="200"]')
-  const download = page.waitForEvent('download')
+  const download = p.waitForEvent('download')
   await click('[data-do=csv]')
   const csv = readFileSync(await (await download).path(), 'utf8')
   assert.ok(csv.includes('2021-12-31,16320.08,16102.1192,14835.2164'))
   await click('[data-do=sources]')
   const snapshot = JSON.parse(readFileSync('data/prices.json'))
-  assert.equal(await page.getAttribute('footer time', 'datetime'), snapshot.updatedAt)
-  assert.equal(await page.getAttribute('dialog time', 'datetime'), snapshot.updatedAt)
-  for (const rows of Object.values(snapshot.prices))
-    assert.ok((await page.innerText('dialog')).includes('最新行情 ' + rows.at(-1)[0]))
+  assert.equal(await p.getAttribute('dialog time', 'datetime'), snapshot.updatedAt)
+  for (const xs of Object.values(snapshot.prices))
+    assert.ok((await p.innerText('dialog')).includes(xs.at(-1)[0]))
   await click('[data-do=close]')
-  await nav(1)
   await click('[data-year="2024"]')
-  assert.match(await page.innerText('.metrics'), /24.88%/)
+  assert.match(await p.innerText('.metrics'), /24.88%/)
+  await click('[data-period="120"]')
+  for (const k of ['SPX', 'GOLD', 'CNY', 'CSI300', 'A500', 'CSI500', 'STAR', 'SILVER', 'NDX']) {
+    await click('[data-asset=' + k + ']')
+    await view(k)
+  }
+  await nav(1)
+  for (const [key, n] of Object.entries({
+    NDX: 100,
+    SPX: 500,
+    CSI300: 300,
+    A500: 500,
+    CSI500: 500,
+    STAR: 50,
+  })) {
+    await p.selectOption('[name=asset]', key)
+    assert.ok((await p.locator('.members tbody tr').count()) >= n)
+    await click('[data-view=cap]')
+    await view(key + ' members')
+  }
+  await p.selectOption('[name=asset]', 'NDX')
+  await p.fill('[name=query]', 'AAPL')
+  assert.equal(await p.locator('.members tbody tr').count(), 1)
+  await p.fill('[name=query]', '')
+  await p.selectOption('[name=sort]', 'minus')
+  await nav(2)
+  await click('[data-tab=value]')
+  for (const key of ['SPX', 'A500', 'STAR', 'GOLD', 'NDX']) {
+    await p.selectOption('[name=asset]', key)
+    await view('valuation ' + key)
+  }
+  await click('[data-tab=draw]')
+  await click('[data-tab=rolling]')
+  await click('[data-years="10"]')
+  await click('[data-metric=sum]')
+  await click('[data-inflation=actual]')
+  await view('real returns')
+  await click('[data-inflation=nominal]')
+  await click('[data-basis=CNY]')
+  await click('[data-dividend=total]')
   await nav(3)
-  await click('[data-window="10"]')
+  await click('[data-compare=A500]')
+  await click('[data-pair=metals]')
+  await view('metals')
+  await click('[data-pair=compare]')
   await nav(4)
-  await click('[data-asset=CNY]')
-  await nav(5)
-  await page.selectOption('[name=currency]', 'CNY')
-  await page.fill('[name=amount]', '2000')
-  await toggleColors()
-  assert.equal(await page.inputValue('[name=amount]'), '2000')
-  assert.equal(await page.inputValue('[name=currency]'), 'CNY')
-  await click('#invest button')
-  assert.match(await page.innerText('.metrics'), /¥/)
+  await p.fill('[name=amount]', '2000')
+  await click('[data-do=marketColors]')
+  assert.equal(await p.inputValue('[name=amount]'), '2000')
+  await click('[data-hold=GOLD]')
+  await p.selectOption('[name=rebalance]', 'year')
+  await click('#invest .primary')
+  assert.match(await p.innerText('.metrics'), /¥/)
+  await click('[data-do=savePlan]')
+  await p.selectOption('[name=frequency]', 'once')
+  await click('[data-real=real]')
+  await view('real portfolio')
+  await p.selectOption('[name=frequency]', 'week')
+  await click('[data-real=nominal]')
+  await nav(2)
+  await click('[data-tab=calendar]')
   for (const width of [320, 390, 650, 860, 1024, 1260]) {
-    await page.setViewportSize({ width, height: 860 })
-    for (let i = 0; i < 6; i++) {
+    await p.setViewportSize({ width, height: 860 })
+    for (let i = 0; i < 5; i++) {
       await nav(i)
-      if (!i) for (const key of ['GOLD', 'CNY', 'SPX', 'NDX']) await click('[data-asset=' + key + ']')
-      if (i !== 1) await page.waitForSelector('#chart svg')
-      const [actual, bad] = await page.evaluate(() => [
-        document.body.scrollWidth,
-        /NaN|Infinity|undefined/.test(document.body.innerText),
-      ])
-      assert.equal(actual, width, `horizontal overflow in page ${i} at ${width}px`)
-      assert.equal(bad, false)
+      await view('page ' + i)
+      if (i === 2 && width === 390) {
+        for (const tab of ['draw', 'rolling', 'value', 'calendar']) {
+          await click('[data-tab=' + tab + ']')
+          await view(tab)
+        }
+      }
     }
   }
-  assert.deepEqual(errors, [])
-  console.log('Offline interactions and viewport checks passed.')
+  console.log(
+    'Nine assets, six index lists, calculations, preferences, CSV, offline interactions and six screen sizes passed.',
+  )
 } finally {
   await browser.close()
   server.close()

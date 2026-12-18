@@ -25,12 +25,12 @@ FEEDS = {
 }
 
 
-def fetch(url):
-    request = Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; NDXResearch/1.0)'})
+def download(url, headers=None):
+    request = Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; YuanGuanResearch/2.0)', **(headers or {})})
     for attempt, delay in enumerate((2, 8, 30, None), 1):
         try:
             with urlopen(request, timeout=25) as response:
-                text = response.read().decode('utf-8-sig')
+                text = response.read()
                 if not text.strip():
                     raise OSError('Empty response')
                 return text
@@ -47,6 +47,10 @@ def fetch(url):
                     delay = max(delay, int(retry))
             print(f'Attempt {attempt} failed for {request.host}, retry in {delay}s: {exc}', flush=True)
             time.sleep(delay)
+
+
+def fetch(url):
+    return download(url).decode('utf-8-sig')
 
 
 def series(rows):

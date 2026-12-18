@@ -1,4 +1,17 @@
 import {
+  LayoutDashboard,
+  BookOpen,
+  ChartSpline,
+  Scale,
+  Wallet,
+  Layers,
+  ArrowUpDown,
+  ChevronDown,
+  Globe2,
+  Clock,
+  CircleHelp,
+  History,
+  Calculator,
   Sun,
   Moon,
   Database,
@@ -14,19 +27,30 @@ import {
   ArrowRight,
   ChartNoAxesColumn,
   Grid2x2,
-  Info,
-  ExternalLink,
-  Check,
   type IconNode,
 } from 'lucide'
 import { type Series, last, calendar, ratio } from './finance.ts'
-import { percent, num, spark } from './chart.ts'
+import { percent, num, spark, tone, esc } from './chart.ts'
+import { assets, names, prices, keys, latest, type Key } from './data.ts'
 const marketColors: IconNode = [
   ['path', { d: 'M6.5 20V4m-4 4 4-4 4 4', stroke: 'var(--up)', 'stroke-width': '2.4' }],
   ['path', { d: 'M17.5 4v16m-4-4 4 4 4-4', stroke: 'var(--down)', 'stroke-width': '2.4' }],
 ]
 const icons = {
   marketColors,
+  LayoutDashboard,
+  BookOpen,
+  ChartSpline,
+  Scale,
+  Wallet,
+  Layers,
+  ArrowUpDown,
+  ChevronDown,
+  Globe2,
+  Clock,
+  CircleHelp,
+  History,
+  Calculator,
   Sun,
   Moon,
   Database,
@@ -42,9 +66,6 @@ const icons = {
   ArrowRight,
   ChartNoAxesColumn,
   Grid2x2,
-  Info,
-  ExternalLink,
-  Check,
 }
 export function icon(name: keyof typeof icons, size = 17) {
   const paths: IconNode = icons[name]
@@ -61,48 +82,11 @@ export function icon(name: keyof typeof icons, size = 17) {
     )
     .join('')}</svg>`
 }
-export const brand = `<svg width="36" height="34" viewBox="0 0 36 34" fill="none" aria-hidden="true">
-<path d="M1 29 13 6h7L8 29Z" fill="#80c4ff"/><path d="M12 29 26 2h8L20 29Z" fill="#428aff"/><path d="m23 23 4-8 8 14h-9Z" fill="#2863ed"/></svg>长线视界`
-const logos = {
+const logos: Partial<Record<Key, string>> = {
   NDX: '<path fill="#26c7ed" d="M1 25 7 7h7L8 25ZM21 4h7l-6 18h-7z"/><path d="M8 7h6l8 15h-7Z" fill="#118bb8"/>',
   SPX: '<rect x="1" y="2" width="27" height="25" rx="5" fill="#eb394c"/><text x="14.5" y="18.5" fill="#fff" text-anchor="middle" font-size="11.5" letter-spacing="-.7" font-weight="850">S&amp;P</text>',
   GOLD: '<path d="M5 10 18 4l6 1 4 7-14 7-13-2Z" fill="#c7840a"/><path d="M5 10 18 4l6 1-13 6Z" fill="#fff0a6"/><path d="m11 11 13-6 4 7-14 7Z" fill="#f7b926"/><path d="m5 10 6 1 3 8-13-2Z" fill="#ffd566"/><path d="m1 21 13 2 14-7v4l-14 7-13-2Z" fill="#f8bb30"/>',
   CNY: '<circle cx="11" cy="11" r="10" fill="#8d72fa"/><circle cx="19" cy="19" r="10" fill="#b49aff" stroke="var(--panel)" stroke-width="1.4"/><path d="M13 7c-5-2-7 3-3 4l1 .3M11 5v2M16 15l3 4 3-4m-3 4v5m-3-4h6m-6 2h6" stroke="white" stroke-width="1.5" fill="none" stroke-linecap="round"/>',
-}
-export type Key = keyof typeof logos
-export const keys = Object.keys(logos) as Key[]
-export const names = { NDX: '纳斯达克100', SPX: '标普500', GOLD: '黄金', CNY: '美元兑人民币' }
-export const symbols = { NDX: 'NDX', SPX: 'SPX', GOLD: 'XAU/USD', CNY: 'USD/CNY' }
-export const titles = {
-  NDX: '纳斯达克100指数',
-  SPX: '标普500指数',
-  GOLD: '伦敦黄金午后定盘价',
-  CNY: '美元兑人民币汇率',
-}
-export const colors = { NDX: 'var(--blue)', SPX: '#ff7784', GOLD: '#f3b43f', CNY: '#a68afb' }
-export const prices: Record<Key, Series> = JSON.parse(document.querySelector('#data')!.textContent!)
-export const precision = (key: Key) => (key === 'CNY' ? 4 : 2)
-export const tone = (v: number) => (v > 0 ? 'up' : v < 0 ? 'down' : '')
-export function cards(active: Key) {
-  return (
-    '<div class="cards">' +
-    keys
-      .map((key) => {
-        const series = prices[key],
-          [date, p] = last(series),
-          prev = series.at(-2)![1],
-          change = ratio(prev, p),
-          c = tone(change)
-        return `<button class="asset ${active === key ? 'selected' : ''}" data-asset="${key}" aria-pressed="${active === key}" title="${titles[key]} · ${date} · 近60个报价日">
-      <span class="asset-name"><svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true">${logos[key]}</svg>${names[key]}<small>${symbols[key]}</small>${date !== last(prices[active])[0] ? '<time>' + date.slice(5).replace('-', '/') + '</time>' : ''}</span>
-      <strong>${num(p, precision(key))}</strong>
-      <span class="change ${c}">${change ? icon(change > 0 ? 'ArrowUpRight' : 'ArrowDownRight', 16) : ''}${percent(change)}<span>${change > 0 ? '+' : ''}${num(p - prev, precision(key))}</span></span>
-      ${spark(series.slice(-60), c ? 'var(--' + c + ')' : 'var(--muted)', 's' + key)}
-    </button>`
-      })
-      .join('') +
-    '</div>'
-  )
 }
 export function metrics(fields: [string, string, string?][]) {
   return `<div class="metrics">${fields.map(([name, val, cls]) => `<div><span>${name}</span><strong class="${cls || ''}">${val}</strong></div>`).join('')}</div>`
@@ -113,9 +97,8 @@ export const options = (list: Record<string, string>, sel: string | number) =>
   Object.entries(list)
     .map(([k, name]) => `<option value="${k}" ${k === String(sel) ? 'selected' : ''}>${name}</option>`)
     .join('')
-export function returnsView(asset: Key, full: boolean, offset: number) {
-  const xs = prices[asset],
-    years = calendar(xs, 4),
+export function returnsView(asset: Key, full: boolean, offset: number, xs: Series = prices[asset]) {
+  const years = calendar(xs, 4),
     months = calendar(xs, 7)
   const all = Object.keys(years).reverse(),
     recent = full ? all : all.slice(offset, offset + 6)
@@ -124,16 +107,15 @@ export function returnsView(asset: Key, full: boolean, offset: number) {
   const ongoing = last(xs)[0].slice(5) < '12-28'
   const link = (target: string) =>
     full
-      ? `<button class="link" data-go="1" data-target="${target}">${target === 'annual' ? '年度收益' : '月度热力图'} ${icon('ArrowRight', 14)}</button>`
-      : `<button class="link" data-go="1" data-target="${target}">查看全部 ${icon('ChevronRight', 14)}</button>`
+      ? `<button class="link" data-go="2" data-tab="calendar" data-target="${target}">${target === 'annual' ? '年度收益' : '月度热力图'} ${icon('ArrowRight', 14)}</button>`
+      : `<button class="link" data-go="2" data-tab="calendar" data-target="${target}">查看全部 ${icon('ChevronRight', 14)}</button>`
   const card = (y: string) => {
     const v = years[y],
       label = ongoing && y === all[0] ? '<small>至今</small>' : ''
     const prices = xs.filter(([d]) => d.startsWith(y))
     return `<button class="year ${tone(v)}" data-year="${y}" title="查看 ${y} 年行情"><span>${y}${label}</span><strong>${percent(v)}</strong>${spark(
       prices.filter((_, i) => i % 4 === 0 || i === prices.length - 1),
-      'currentColor',
-      'a' + y,
+      tone(v),
     )}</button>`
   }
   const cell = (v: number, annual = false) => {
@@ -152,10 +134,87 @@ export function returnsView(asset: Key, full: boolean, offset: number) {
     ? ''
     : `<div class="pager">${button('older', '更早六年', 'ChevronLeft')}<span>${last(recent)} – ${recent[0]}</span>${button('newer', '更近六年', 'ChevronRight')}</div>`
   return `<div class="returns ${full ? 'full' : ''}">
-   <section id="annual"><div class="heading"><h2>${icon('ChartNoAxesColumn', 21)}年度收益</h2>${link(full ? 'monthly' : 'annual')}</div>
+   <section class="panel" id="annual"><div class="heading"><h2>${icon('ChartNoAxesColumn', 21)}年度收益</h2>${link(full ? 'monthly' : 'annual')}</div>
    <div class="years">${recent.map(card).join('')}</div>
    ${full ? '' : pageControls}</section>
-   <section id="monthly"><div class="heading"><h2>${icon('Grid2x2', 19)}月度收益热力图</h2>${link(full ? 'annual' : 'monthly')}</div>
+   <section class="panel" id="monthly"><div class="heading"><h2>${icon('Grid2x2', 19)}月度收益热力图</h2>${link(full ? 'annual' : 'monthly')}</div>
    <div class="scroll"><table class="heat"><thead><tr><th>年份</th>${Array.from({ length: 12 }, (_, i) => '<th>' + (i + 1) + '月</th>').join('')}<th>全年</th></tr></thead><tbody>${table}</tbody></table></div>
    <div class="legend"><span>单位 %</span><span>亏损</span><span class="gradient"></span><span>盈利</span></div></section></div>`
 }
+export function logo(k: Key) {
+  const metal =
+    k === 'SILVER'
+      ? logos.GOLD!.replace(
+          /#[\da-f]{6}/gi,
+          (c) =>
+            ({
+              '#c7840a': '#788ba5',
+              '#fff0a6': '#e4edfc',
+              '#f7b926': '#adbed6',
+              '#ffd566': '#c6d6e9',
+              '#f8bb30': '#98a9c2',
+            })[c] || c,
+        )
+      : null
+  const badge =
+    logos[k] ||
+    metal ||
+    `<rect x="1" y="1" width="28" height="28" rx="8" fill="${assets[k][3]}"/><text x="15" y="18.8" font-size="${k === 'A500' ? 9 : 11}" text-anchor="middle" font-weight="800" fill="white">${({ CSI300: '300', CSI500: '500', STAR: '50', A500: 'A500' } as Record<string, string>)[k]}</text>`
+  return '<svg class="logo" viewBox="0 0 30 30" aria-hidden="true">' + badge + '</svg>'
+}
+export const moneyDigits = (k: Key) => (k === 'CNY' ? 4 : k === 'SILVER' ? 3 : 2)
+export const delta = (v: number, n = 2) => '<span class="' + tone(v) + '">' + percent(v, n) + '</span>'
+export function tabs(field: string, items: Record<string, string>, value: string | number, cls = 'seg') {
+  return (
+    '<div class="' +
+    cls +
+    '">' +
+    Object.entries(items)
+      .map(
+        ([key, title]) =>
+          `<button data-${field}="${key}" class="${String(value) === key ? 'active' : ''}" aria-pressed="${String(value) === key}">${title}</button>`,
+      )
+      .join('') +
+    '</div>'
+  )
+}
+export function selector(k: Key, list = keys, field = 'asset') {
+  return `<label class="picker">${logo(k)}<strong>${names[k]}</strong><small>${assets[k][1]}</small>${icon('ChevronDown')}<select aria-label="切换资产" name="${field}">${options(Object.fromEntries(list.map((x) => [x, names[x]])), k)}</select></label>`
+}
+export function watchlist(active: Key, year = false) {
+  return `<aside class="panel watch"><div class="heading"><h2>${icon('Globe2', 20)}全球市场</h2><button class="plain" data-do="rank">${year ? '年内涨跌' : '日涨跌'} ${icon('ArrowUpDown', 14)}</button></div><div class="watchbody">${keys
+    .map((k) => {
+      const xs = prices[k],
+        [d, v, p] = latest[k],
+        change = year
+          ? ratio(xs.filter(([s]) => s.slice(0, 4) < d.slice(0, 4)).at(-1)![1], last(xs)[1])
+          : ratio(p, v)
+      return `<button class="watchrow ${active === k ? 'chosen' : ''}" data-asset="${k}" aria-pressed="${active === k}" title="${names[k]} · 北京时间 ${d.slice(0, 16).replace('T', ' ')} · 近60个日线报价">${logo(k)}<span class="wt">${names[k]}<small>${assets[k][1]}</small></span>${spark(xs.slice(-60), tone(change))}<span class="wq">${num(v, moneyDigits(k))}${delta(change)}</span></button>`
+    })
+    .join(
+      '',
+    )}</div><button class="watchfoot" data-do="sources">${icon('Clock', 13)}延时报价 · 北京时间 ${Object.values(
+    latest,
+  )
+    .map((r) => r[0])
+    .sort()
+    .at(-1)!
+    .slice(5, 16)
+    .replace('T', ' ')} ${icon('ChevronRight', 14)}</button></aside>`
+}
+export const note = (body: string) =>
+  '<div class="note">' + icon('CircleHelp', 17) + '<div>' + body + '</div></div>'
+export const section = (title: string, body: string, control = '') =>
+  `<section class="panel"><div class="heading"><h2>${title}</h2>${control}</div>${body}</section>`
+export function table(head: string[], rows: string[][], cls = '') {
+  return (
+    '<div class="scroll"><table class="' +
+    cls +
+    '"><thead><tr>' +
+    head.map((h) => '<th>' + h + '</th>').join('') +
+    '</tr></thead><tbody>' +
+    rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table></div>'
+  )
+}
+export const warn = (s: string) => '<div class="empty">' + esc(s) + '</div>'

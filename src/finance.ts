@@ -147,3 +147,177 @@ export function simulate(xs: Series, amount: number, day: number, fee: number) {
   }
   return { buys, cost, value, paid, irr: xirr(buys, last(value)) }
 }
+
+export function correlation(a: Series, b: Series) {
+  if (a.length !== b.length || a.length < 3) return NaN
+  let sx = 0,
+    sy = 0,
+    xx = 0,
+    yy = 0,
+    xy = 0
+  for (let i = 1; i < a.length; i++) {
+    const x = ratio(a[i - 1][1], a[i][1]),
+      y = ratio(b[i - 1][1], b[i][1])
+    sx += x
+    sy += y
+    xx += x * x
+    yy += y * y
+    xy += x * y
+  }
+  const n = a.length - 1
+  return (n * xy - sx * sy) / Math.sqrt((n * xx - sx * sx) * (n * yy - sy * sy))
+}
+export function distribution(xs: Series) {
+  const sorted = xs.filter((r) => Number.isFinite(r[1])).sort((a, b) => a[1] - b[1])
+  if (!sorted.length) return
+  const mid = sorted.length >> 1
+  return {
+    best: last(sorted),
+    worst: sorted[0],
+    median: sorted.length % 2 ? sorted[mid][1] : (sorted[mid][1] + sorted[mid - 1][1]) / 2,
+    positive: sorted.filter((x) => x[1] > 0).length / sorted.length,
+  }
+}
+export function deflate(xs: Series, cpi: Series) {
+  const map = new Map(cpi.map(([d, p]) => [d.slice(0, 7), p]))
+  const adjusted: Series = []
+  let base = 0
+  for (const [d, p] of xs) {
+    const c = map.get(d.slice(0, 7))
+    if (!c) continue
+    base ||= c
+    adjusted.push([d, (p * base) / c])
+  }
+  return adjusted
+}
+export type Plan = {
+  amount: number
+  fee: number
+  day: number
+  frequency: 'once' | 'week' | 'month' | 'quarter'
+  rebalance: 'none' | 'year' | 'quarter'
+  weights: number[]
+}
+export function invest(sets: Series[], plan: Plan, compact = false) {
+  const { amount, fee, day, frequency, weights, rebalance } = plan
+  const holdings = weights.map(() => 0)
+  const value: Series = [],
+    cost: Series = [],
+    buys: Series = [],
+    nav: Series = []
+  let paid = 0,
+    fees = 0,
+    previous = 0,
+    unit = 1,
+    peak = 1,
+    dd = 0,
+    minLoss = 0,
+    minRate = 0,
+    under = '',
+    longest = 0,
+    recover = '',
+    lossStart = '',
+    rebalances = 0
+  let period = '',
+    next = '',
+    year = '',
+    ending = 0
+  const prices = sets[0]
+  for (let i = 0; i < prices.length; i++) {
+    const d = prices[i][0],
+      m = d.slice(0, 7),
+      q = d.slice(0, 4) + 'Q' + Math.floor((+d.slice(5, 7) - 1) / 3)
+    const current = frequency === 'quarter' ? q : m
+    const due =
+      frequency === 'once'
+        ? !paid
+        : frequency === 'week'
+          ? d >= next
+          : current !== period && +d.slice(8) >= day
+    if (!paid && !due) continue
+    let before = 0
+    for (let j = 0; j < sets.length; j++) before += holdings[j] * sets[j][i][1]
+    if (previous) unit *= before / previous
+    const bucket = rebalance === 'year' ? d.slice(0, 4) : q
+    let charge = 0
+    if (rebalance !== 'none' && year && bucket !== year && sets.length > 1) {
+      const turnover = holdings.reduce((a, h, j) => a + Math.abs(before * weights[j] - h * sets[j][i][1]), 0)
+      charge = turnover * fee
+      holdings.forEach((_, j) => (holdings[j] = ((before - charge) * weights[j]) / sets[j][i][1]))
+      rebalances++
+    }
+    year = bucket
+    const deposit = due ? amount : 0
+    if (due) {
+      period = current
+      if (frequency === 'week') {
+        do {
+          next = new Date(Date.parse(next || d) + 7 * 86400000).toISOString().slice(0, 10)
+        } while (next <= d)
+      }
+      buys.push([d, amount])
+      paid += amount
+      charge += amount * fee
+      holdings.forEach((_, j) => (holdings[j] += (amount * (1 - fee) * weights[j]) / sets[j][i][1]))
+    }
+    ending = before + deposit - charge
+    unit *= ending / (before + deposit)
+    peak = Math.max(peak, unit)
+    dd = Math.min(dd, unit / peak - 1)
+    previous = ending
+    fees += charge
+    if (compact) continue
+    value.push([d, ending])
+    cost.push([d, paid])
+    nav.push([d, unit])
+    minLoss = Math.min(minLoss, ending - paid)
+    minRate = Math.min(minRate, ending / paid - 1)
+    if (ending < paid - 1e-7) under ||= d
+    if (under) {
+      const duration = days(under, d)
+      if (duration >= longest) {
+        longest = duration
+        lossStart = under
+        recover = ending >= paid - 1e-7 ? d : ''
+      }
+      if (ending >= paid - 1e-7) under = ''
+    }
+  }
+  const irr = paid ? xirr(buys, [last(prices)[0], ending]) : NaN
+  return {
+    value,
+    cost,
+    buys,
+    nav,
+    paid,
+    ending,
+    fees,
+    irr,
+    dd,
+    minLoss,
+    minRate,
+    longest,
+    recover,
+    lossStart,
+    rebalances,
+  }
+}
+export function samples(sets: Series[], plan: Plan, years: number) {
+  const xs = sets[0],
+    results: Series = []
+  let month = ''
+  for (const [i, [d]] of xs.entries()) {
+    if (d.slice(0, 7) === month) continue
+    month = d.slice(0, 7)
+    const target = shift(d, years * 12)
+    if (target > last(xs)[0]) break
+    const end = floorIndex(xs, target)
+    const result = invest(
+      sets.map((s) => s.slice(i, end + 1)),
+      plan,
+      true,
+    )
+    if (Number.isFinite(result.irr)) results.push([d, result.irr])
+  }
+  return results
+}

@@ -28,19 +28,73 @@ for (const key of ['NDX', 'SPX', 'GOLD', 'CNY']) {
   )
     throw new Error('Invalid observations: ' + key)
 }
-const licenses = ['lucide', '@fontsource-variable/inter']
-  .map((x) => read('node_modules/' + x + '/LICENSE'))
-  .join('\n')
+const research = JSON.parse(read('data/research.json'))
+const members = JSON.parse(read('data/members.json'))
+const latest = JSON.parse(read('data/latest.json'))
+const all = { ...prices, ...research.prices }
+for (const [key, n] of Object.entries({
+  NDX: 100,
+  SPX: 500,
+  CSI300: 300,
+  A500: 500,
+  CSI500: 500,
+  STAR: 50,
+  GOLD: 0,
+  SILVER: 0,
+  CNY: 0,
+})) {
+  const quote = latest[key]
+  if (!quote || !Number.isFinite(Date.parse(quote[0])) || !(quote[1] > 0 && quote[2] > 0))
+    throw Error('Invalid quote ' + key)
+  if (n && (members[key]?.members.length < n || !members[key] || !research.total[key]))
+    throw Error('Incomplete index ' + key)
+  for (const rows of n ? [all[key], research.total[key]] : [all[key]]) {
+    if (
+      !rows ||
+      rows.length < 1500 ||
+      rows.some(
+        ([d, p], i) =>
+          !Number.isFinite(p) || p <= 0 || !Number.isFinite(Date.parse(d)) || (i && rows[i - 1][0] >= d),
+      )
+    )
+      throw Error('Incomplete daily history ' + key)
+  }
+}
+const logo = 'data:image/svg+xml;base64,' + Buffer.from(read('src/logo.svg')).toString('base64')
+for (const [key, group] of Object.entries(members)) {
+  const codes = new Set()
+  for (const [code, name, industry, weight, price, change, cap, floatCap, date] of group.members) {
+    if (
+      !code ||
+      codes.has(code) ||
+      !name ||
+      !industry ||
+      !(price > 0 && cap > 0) ||
+      !Number.isFinite(change) ||
+      (weight !== null && !(weight >= 0 && weight <= 100)) ||
+      (floatCap !== null && !(floatCap > 0)) ||
+      !Number.isFinite(Date.parse(date))
+    )
+      throw Error('Invalid constituent ' + key + ' ' + code)
+    codes.add(code)
+  }
+}
+const licenses =
+  ['lucide', '@fontsource-variable/inter', 'echarts', 'zrender']
+    .map((x) => read('node_modules/' + x + '/LICENSE'))
+    .join('\n') +
+  '\n' +
+  read('node_modules/echarts/NOTICE')
 mkdirSync('dist', { recursive: true })
 const page = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="纳斯达克100、标普500、黄金及美元兑人民币的历史行情与长期投资研究。查看收益日历、回撤、滚动收益及定投表现。">
-<title>长线视界 · 全球资产研究</title>
+<meta name="description" content="先认知，后投资。研究全球九项资产的历史表现、指数构成、估值与定投。">
+<title>远观 · 全球资产认知与长期投资研究</title><link rel="icon" href="${logo}">
 <style>@font-face{font-family:Inter;src:url(data:font/woff2;base64,${font});font-weight:100 900;font-display:swap}
 ${read('src/style.css')}</style></head><body>
 <header></header><main></main><footer></footer><dialog></dialog>
 <noscript>请启用 JavaScript 以查看行情并计算投资指标。</noscript>
-<script type="application/json" id="data" data-updated="${updatedAt}">${JSON.stringify(prices).replaceAll('<', '\\u003c')}</script>
+<script type="application/json" id="data" data-updated="${updatedAt}">${JSON.stringify({ ...research, prices: all, members, latest }).replaceAll('<', '\\u003c')}</script>
 <script>${bundle.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>
 <!--${licenses.replaceAll('--', '__')}--></body></html>`
 writeFileSync('dist/index.html', page)

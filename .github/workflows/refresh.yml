@@ -1,8 +1,19 @@
 name: Refresh market data
 on:
   schedule:
-    - cron: '37 4 * * 2-6'
+    - cron: '37 4 * * 2-6' # Original index / gold / FX archive
+    - cron: '37 10 * * 1-6' # Supplemental daily history after the A-share close
+    - cron: '23 9 * * 1-5' # China constituents
+    - cron: '43 2 * * 2-6' # US constituents
+    - cron: '13 */3 * * 1-5' # Indicative snapshots
+    - cron: '13 0 * * 6'
   workflow_dispatch:
+    inputs:
+      feed:
+        description: Select an authorized feed or just validate the existing data
+        type: choice
+        default: check
+        options: [check, daily, research, cn, us, latest]
 
 permissions:
   contents: write
@@ -12,11 +23,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  daily:
+  refresh:
     if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.MARKET_DATA_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      FEED: ${{ inputs.feed || (github.event.schedule == '37 4 * * 2-6' && 'daily') || (github.event.schedule == '37 10 * * 1-6' && 'research') || (github.event.schedule == '23 9 * * 1-5' && 'cn') || (github.event.schedule == '43 2 * * 2-6' && 'us') || 'latest' }}
+      AUTHORIZED: ${{ vars.MARKET_FEEDS }}
     steps:
+      - name: Check authorized feeds
+        id: scope
+        if: vars.MARKET_DATA_ENABLED == 'true' && env.FEED != 'check'
+        run: |
+          case ",$AUTHORIZED," in
+            *",$FEED,"*) echo "enabled=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Feed $FEED disabled. Checking stored snapshots only." ;;
+          esac
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -28,19 +50,27 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Refresh authorized feeds
-        if: vars.MARKET_DATA_ENABLED == 'true'
-        run: npm run update
+      - name: Install constituent file readers
+        if: steps.scope.outputs.enabled == 'true' && (env.FEED == 'cn' || env.FEED == 'us')
+        run: |
+          python -m pip install -r scripts/requirements.txt
+          if [ "$FEED" = cn ] && ! command -v pdftotext; then
+            sudo apt-get update -qq
+            sudo apt-get install -y poppler-utils
+          fi
+      - name: Refresh authorized feed
+        if: steps.scope.outputs.enabled == 'true'
+        run: python -m scripts.market "$FEED"
       - run: npm test
       - run: npm run build
       - name: Save verified observations
-        if: vars.MARKET_DATA_ENABLED == 'true'
+        if: steps.scope.outputs.enabled == 'true'
         run: |
-          if git diff --quiet -- data/prices.json; then exit 0; fi
+          git add -- data/prices.json data/research.json data/members.json data/latest.json
+          if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- data/prices.json
-          git commit -m "data: refresh daily market observations"
+          git commit -m "data: refresh $FEED observations"
           git push origin "HEAD:$GITHUB_REF"
       - name: Report failures in a single GitHub issue
         if: failure()
@@ -50,8 +80,8 @@ jobs:
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           echo "::error::行情更新或构建失败，请检查 $url"
-          title='[NDX] 行情更新或构建失败'
-          number=$(gh issue list --author 'github-actions[bot]' --state open --json number,title --jq '.[] | select(.title=="[NDX] 行情更新或构建失败") | .number' | head -1)
+          title='[远观] 行情更新或构建失败'
+          number=$(gh issue list --author 'github-actions[bot]' --state open --json number,title --jq '.[] | select(.title=="[远观] 行情更新或构建失败") | .number' | head -1)
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "再次失败。查看运行日志 $url"
           else

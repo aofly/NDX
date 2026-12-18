@@ -1,10 +1,10 @@
-# 长线视界 · NDX
+# 远观
 
-纳斯达克100指数及全球资产数据可视化平台，面向中文长期投资研究。默认展示纳指100近十年走势。所有计算、图形和 CSV 导出均在本地浏览器完成，无数据库、行情代理、外部字体请求或第三方统计。
+**先认知，后投资。** 全球资产认知与长期投资研究平台。面向个人长期研究，提供历史观察、估值分析和投资实验，不提供交易信号或预测。
 
-## 运行
+## 运行与交付
 
-推荐 Node.js 24 和 Python 3.12。日常构建只需 Node.js，Python 用于本地服务、数据更新及更新器测试。
+使用 Node.js 24 和 npm。静态构建不获取行情。Python 3.12 用于开发服务器、更新与测试。
 
 ```sh
 npm ci
@@ -12,104 +12,96 @@ npm run build
 npm run dev
 ```
 
-访问 http://localhost:3000 ，也可直接打开构建出的 `dist/index.html`。这是一个自包含文件，可在没有网络时使用。修改源码后重新构建并刷新。无须为了构建而下载市场数据。
-
-- 点击资产卡片切换行情。使用日历选日期，鼠标悬停、触摸或聚焦图表后按左右方向键查看报价。支持线性与对数轴、MA50 和 MA200、放大及 CSV 导出。
-- 收益日历按自然年和月展示。点击年度卡片回到对应年份的日线，起点包含上年最后一个报价日。
-- 回撤分析给出相互独立的回撤事件、谷底与修复日。滚动收益按 1、3、5、10、15、20 年持有期比较。
-- 资产对比使用共同报价日。定投支持人民币或美元、买入日期和费率。持有美元的汇率回测仅接收人民币投入。
-- 默认深色和红涨绿跌，主题和配色偏好保存在本地。页脚显示快照更新时间。「数据说明」展示逐项最新行情日期、覆盖范围、观测数与来源链接。
-
-## 静态部署与自动更新
-
-GitHub Actions 负责更新四项行情、测试和构建。数据有变化且检查通过时，机器人只提交 `data/prices.json`。托管平台通过原生 Git 集成监听 `main`，从同一个提交构建并发布 `dist`。前端改动也走这条路径。构建只读取仓库快照，无须联网获取行情、部署密钥、平台 CLI 或云函数。
-
-### 公开前先确认数据许可
-
-**当前仓库的历史提交、站点 HTML 和 CSV 都能提供完整日线。** 即使关闭更新或下载按钮，公开仓库、预览链接或生产域名也可能构成再分发。非商业用途不自动获得授权。请先核实下方各项条款及历史补录数据的权利，再开放访问或连接会自动发布的托管项目。
-
-如果暂时只能公开代码，可在原仓库保留完整历史，用以下命令导出当前提交的源码，复核后导入**全新仓库**，不带入旧分支、标签或提交历史。
+优先通过 `npm run dev` 启动后访问 http://localhost:3000 。允许本地文件的浏览器也可打开 `dist/index.html`。ECharts、字体、图标、应用和数据均已内嵌。页面可离线运行，首次下载约 4 MB，gzip 约 1.1 MB。使用系统 Chromium 运行浏览器测试时可以设置 `CHROMIUM_PATH`。
 
 ```sh
-git archive --format=zip --output=../ndx-source.zip HEAD -- . ':(exclude)data/prices.json'
+npm test
+npm run test:browser
 ```
 
-源码包不含完整行情，需自行提供获准使用的同格式 `data/prices.json` 才能构建、测试和增量更新。公开自有代码前另选代码许可，第三方数据和依赖不随代码授权。不要把含受限行情的构建产物附到公开 Release。
+| 页面 | 用法 |
+| --- | --- |
+| 市场概览 | 点击资产或切换下拉框。日线支持均线、线性与对数轴、历史事件、任意日期、全屏、方向键、CSV、触摸及 Ctrl + 滚轮缩放。手机行情栏可横滑 |
+| 资产透视 | 查看编制与风险、行业分布、权重和市值热力图、重合度。搜索全部成分股，按涨跌或贡献排序。A 股另有完整月末权重表 |
+| 收益研究 | 年度卡片、月度热力图、回撤与回本、历史事件、持有期复利、滚动分布、分位与盈利。可切换全收益、计价货币及扣通胀口径 |
+| 资产对比 | 点击资产多选或移除。对比累计收益、波动、回撤、相关性，单独研究金银比 |
+| 投资回测 | 点击添加或移除持仓，设置比例、投入日、币种和费用。支持一次性、周、月、季、再平衡、历史起点分布与同预算对比。保留最多四个方案与当前结果对照 |
 
-### 一次性设置
+主题和涨跌颜色在本机保存，默认浅色、红涨绿跌。回测方案仅在当前会话内对比。选择新的研究资产会重置默认持仓。
 
-1. 将审核后的版本合入默认分支 `main`。启用 Actions 和 Issues，确保分支规则允许更新工作流用内置 `GITHUB_TOKEN` 提交行情。工作流只在默认分支运行，不接受 PR 触发。订阅仓库 Issues 和 Actions 失败邮件。
-2. 先不设置 `MARKET_DATA_ENABLED`，在 **Actions → Refresh market data → Run workflow** 选 `main`。此时只测试和构建现有快照，不取数、不提交。该开关只控制取数和提交，不控制仓库或站点访问。
-3. 获得发布许可后，在下表任选一个平台连接 GitHub 仓库，根目录选仓库根，生产分支选 `main`，开启自动部署。允许 `data/prices.json` 变更触发构建，按授权范围控制分支预览，开启平台部署失败通知。
-4. 确认自动获取和存储许可后，在 **Settings → Secrets and variables → Actions → Variables** 设 `MARKET_DATA_ENABLED=true`，手动运行一次。首次有新数据时，在平台核对生产部署的提交 SHA、页脚快照时间和「数据说明」的四项日期。下一次定时运行再检查一次。无变化时不会创建空提交，测试重新发布请在平台重建已有提交。
-5. 从旧版迁移时，确认新链路正常后，清理本项目专用的 `VERCEL_TOKEN`、`VERCEL_ORG_ID`、`VERCEL_PROJECT_ID`，并撤销不再使用的专用令牌。不要删除其他项目共用的凭据。
+## 数据快照与来源
 
-| 托管平台 | 框架预设 | Node.js | 构建命令 | 输出目录 |
-| --- | --- | --- | --- | --- |
-| [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/git-integration/) | None，选择 Pages 的 Git 集成 | 24，由 `.node-version` 指定 | `npm run build` | `dist` |
-| [Vercel](https://vercel.com/docs/git) | Other | 24.x，由 `package.json` 指定 | `npm run build` | `dist` |
+首次升级保留原来 61,270 条历史记录。新增 22,881 条日线，另存六项全收益、CPI、估值、成分与参考报价。日期为报价所在地观测日，参考报价时间统一显示为北京时间。
 
-保留 `vercel.json` 仅为 Vercel 自动填写上述选项，其他平台无需读取。自定义环境先运行 `npm ci`，安装时需包含开发依赖。GitHub 的[令牌触发限制](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)会阻止普通机器人推送递归启动其他 Actions，本项目无需第二个工作流。平台独立接收 Git 事件，仍须实测机器人提交能否触发部署。尤其注意 [Vercel Hobby 的私有仓库作者限制](https://vercel.com/docs/git#deploying-private-git-repositories)。
+| 资产 | 日线起点 | 历史价格 | 全收益 |
+| --- | --- | --- | --- |
+| 纳斯达克100 | 1985-10-01 | [NASDAQ100](https://fred.stlouisfed.org/series/NASDAQ100)，1986 年前及 2002-01-29 由 Yahoo ^NDX 补录 | [NASDAQXNDX](https://fred.stlouisfed.org/series/NASDAQXNDX)，1999-03-04 起 |
+| 标普500 | 1927-12-30 | [SP500](https://fred.stlouisfed.org/series/SP500) 约十年，早期归档 Yahoo ^GSPC。1957-03-04 前为前身数据 | Yahoo ^SP500TR，1988-01-04 起 |
+| 沪深300 | 2004-12-31 | [中证指数](https://www.csindex.com.cn/) 000300 | H00300 |
+| 中证A500 | 2004-12-31 | 中证 000510。2024-08-30、2024-09-02 缺值据东方财富同指数日线补录 | 000510CNY010 |
+| 中证500 | 2004-12-31 | 中证 000905 | H00905 |
+| 科创50 | 2019-12-31 | 中证 000688 | 000688CNY01 |
+| 国际黄金 | 1970-01-02 | [世界黄金协会](https://www.gold.org/goldhub/data/gold-prices) 伦敦黄金 PM，美元每金衡盎司 | 不适用 |
+| 国际白银 | 2006-12-18 | [新浪财经 XAG](https://finance.sina.com.cn/futures/quotes/XAG.shtml) 伦敦现货银，美元每金衡盎司 | 不适用 |
+| 美元兑人民币 | 1981-01-02 | [DEXCHUS](https://fred.stlouisfed.org/series/DEXCHUS) 纽约午间人民币每美元，按周公布。变化时与[美联储 H.10](https://www.federalreserve.gov/datadownload/Choose.aspx?rel=H10) 核对 | 不计存款利息 |
 
-### 运行、失败与恢复
+- 价格与全收益分别保存。发布前回溯数据不代表可交易实绩。中证价格与全收益按交易日核对，排除 2018-06-18 休市占位。NDX 原归档排除 1998-07-03、2001-01-01、2019-04-19 三个休市报价。白银在 2009-09-09 至 09-21 间存在来源缺口，未插值。金银比仅取共同日期，两者定价时点有差异。
+- 最新参考报价来自腾讯证券与新浪财经，使用各自昨收。黄金现货不同于伦敦午后基准，人民币在岸报价不同于纽约午间价。盘中价与快照时间不写入历史收盘序列。页面只读构建时的快照，刷新已部署页面才能看到新数据。
+- 美股成分来自 [Stock Analysis](https://stockanalysis.com/list/nasdaq-100-stocks/) 的 [两份名单](https://stockanalysis.com/list/sp-500-stocks/)。Nasdaq 核对 NDX 名单并提供行业与市值。供应商未同时提供可核验的逐股成交时间和流通市值，展示采集日与总市值。双股类按发行人去重，市值合计为近似值。成分股报价可能落后指数。
+- A 股使用中证样本表、月末收盘权重表、腾讯个股行情。行业按中证全指与中证800行业子指数归类，少数按主营业务补充，未覆盖的新样本显示未分类。中美行业体系不同。月末权重和最新名单分开保存。初始名单分别匹配 270/300、460/500、450/500、45/50 条权重，不补造调样新权重。贡献按已知权重乘涨跌幅估算，不能作为正式归因。重合度按代码取交集并加总对应权重的较小值。
+- 中证历史滚动市盈率使用行情数据字段，2026-11-30 四项分别与官方月报核对。日度总股本市盈率和股息率另从估值表提取，市净率取月报。隐含盈利是点位除以滚动市盈率，会受调样与除数影响。标普采用 [DataHub / Shiller](https://datahub.io/core/s-and-p-500) 月度 CAPE、盈利和分红，盈利及股息有发布滞后和插值。暂无已核实的 NDX 估值历史，也未补造其他缺项。
+- 美国 CPI 采用 [CPIAUCNS](https://fred.stlouisfed.org/series/CPIAUCNS)。中国历史 CPI 使用 [OECD 经 FRED](https://fred.stlouisfed.org/series/CHNCPIALLMINMEI)，从 2025 年 4 月共同基期衔接 [BIS 月度 CPI](https://data.bis.org/topics/CPI) M.CN.628 的变化率。衔接由项目计算，非官方合并序列。CPI 按月事后折算，区间截至最后有效月份。
 
-- 周二至周六 04:37 UTC（北京时间 12:37）读取前一个 UTC 日及以前的日值，执行时间可能因 [Actions 排队](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) 或数据发布延迟而变化。汇率日值通常按周发布。公开仓库连续 60 天没有活动，GitHub 可能停用定时工作流，恢复时在 Actions 中重新启用。
-- 网络和临时服务错误最多请求 4 次，退避 2、8、30 秒，遇到较长限流则停止。拒绝重复、乱序、周末、非正、非有限值和错误日期。检查原始响应长度与时效、历史重叠和新增交易间隔。指数共同覆盖区间的交易日须一致，标普初始归档可比 FRED 多一个尾部观测。
-- 纳指、标普、黄金、汇率允许的最大观测年龄分别为 7、7、9、16 天。新增单日变动超过 20%、16%、15%、5% 时分别拦截。历史末日之前 7 天以外的修订禁止自动覆盖，窗口内单日修订超过 0.5% 或修订超过 5 条也须人工复核。阈值可能拦住真实极端行情，不能排除所有小幅错报。
-- 四项全部通过才原子替换单个 JSON。无变化时保留更新时间。推送遇到冲突即中止，不强推。取数、测试、构建或推送失败时，在 GitHub 创建或续评同一条 Issue。取消、停调、权限失效或超时可能无法发出 Issue。
-- Actions 成功不代表生产发布成功。若平台未收到提交，检查 Git 应用权限、生产分支、忽略规则和作者限制。若部署失败，在平台修复并重新部署同一提交。
-- 若上游误报，先将更新变量设为 `false`，必要时在平台回滚。通过修复分支从已核实版本恢复 `data/prices.json`，复核后执行 `npm test` 和 `npm run build`，再合入 `main` 并核对生产页面。暂停更新不会撤回已发布的数据。
+### 计算约定
 
-### 免费额度
+- 区间收益以首末有效价格之比减一计算。CAGR 采用实际天数和 365.2425 天年长，不满一年不展示。月度和年度收益使用上期末作基数。区间波动为日简单收益样本标准差乘 √252。相关性取共同交易日的相邻收益计算 Pearson 相关系数。
+- 资产比较、组合和金银比取共同报价日。货币折算用同日或此前八天内最近汇率，不外推至最后汇率日之后。回撤从区间内前高计算，恢复至前高才结束。滚动收益逐报价日回看，定投分布按月选起点，窗口重叠，样本频率不等于未来概率。
+- 定投按实际成交日和收盘价购买，允许碎份额。每周从首日算起，月投与季投按周期内达到指定日的首个共同报价日执行。默认等权，调整后权重之和须为 100%。年初或季初先再平衡，再按目标权重投入。手续费按投入额和再平衡买卖额计算，未计最终卖出、税费、点差、基金管理费或闲置现金利息。
+- 投资收益率按利润除以投入本金。XIRR 求解实际投入负现金流和末日清算正现金流的净现值零点，按 365 天年化。现金流调整净值按投入前的市值变化连续链接并扣除交易费用。账面亏损按市值与累计投入比较，亏损持续时间按自然日计算。同预算实验在首笔买入日备齐全部资金，定投未投入部分以零息现金持有。
+- 全收益指数假设分红再投资，非股票资产不额外加收益。购买力按投入币种 CPI 将每笔现金流和期末资产折回基期。回测未模拟数据发布时间和真实产品追踪偏差。
 
-[公开仓库标准 GitHub 托管运行器](https://docs.github.com/en/billing/concepts/product-billing/github-actions)免费。每月约 22 次定时检查，每次最多 15 分钟。页面约 1.46 MB，gzip 约 378 KB。[Cloudflare Pages 免费版](https://developers.cloudflare.com/pages/platform/limits/)每月 500 次构建，单文件上限 25 MiB。[Vercel Hobby](https://vercel.com/docs/plans/hobby) 限个人非商业用途，需留意流量、请求和[部署额度](https://vercel.com/docs/limits)。还需计入源码推送、分支预览和重建次数。数据许可费用另计。
+## 部署和自动更新
 
-## 数据来源和边界
+**先解决数据许可，再开放访问。** Git 历史、HTML、CSV 和可访问的预览域名均可能分发完整数据。非商业个人研究、标注来源或免费访问不能代替自动采集和再分发授权。当前版本未取得额外授权。
 
-| 资产 | 起始观测日 | 口径和来源 |
+| 来源 | 许可核查及处置 |
+| --- | --- |
+| [FRED](https://fred.stlouisfed.org/legal/) | FRED 不自动授予第三方版权。Nasdaq 价格和全收益需预先核准，S&P DJI 要求书面许可，可咨询 index_services@spdji.com。DEXCHUS 标注公共领域并请求引用 |
+| [Yahoo](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html)、[Stock Analysis](https://stockanalysis.com/terms-of-use/) | 限制自动访问。没有明确许可时不要运行涉及这些站点的自动更新，不要发布归档。可接入权利人授权的同口径全收益和权重文件 |
+| [世界黄金协会](https://www.gold.org/terms-and-conditions)、[ICE 基准管理机构](https://www.ice.com/iba/lbma-gold-price) | 个人查看权限不覆盖自动抓取和公开分发。黄金基准另需核实 IBA 许可 |
+| [中证指数](https://www.csindex.com.cn/)、[Nasdaq](https://www.nasdaq.com/)、腾讯、新浪、东方财富 | 暂未确认上述行情、指数历史和批量成分文件具备本项目所需的免费公开分发权。需确认自动访问、存储、衍生计算、导出与再分发范围 |
+| 宏观与估值 | DataHub 对该数据包标注 ODC-PDDL，仍需核实底层权利。注明 BLS、OECD、FRED、BIS 及原始序列，遵守 [BIS 统计条款](https://www.bis.org/terms_conditions.htm) 和各渠道规定 |
+
+只开放代码时可导出当前提交并导入**全新仓库**，保留原始私有历史。仅从最新提交删除数据不能清掉历史。源码包需自行提供同结构授权快照才能构建，代码开源许可需由权利人另行指定。
+
+```sh
+git archive --format=zip --output=../yuanguan-source.zip HEAD -- . ':(exclude)data/*'
+```
+
+### 静态平台
+
+1. 从 Git 导入获准发布的仓库，根目录选仓库根、生产分支选 `main`。Cloudflare Pages 预设 None，Vercel 预设 Other。Node.js 24，安装 `npm ci`（包含开发依赖），构建 `npm run build`，输出 `dist`。仅 Vercel 读取 `vercel.json`，Pages 使用 `.node-version`。
+2. 开启原生 Git 自动构建，确保行情文件变更不会被忽略。配置部署失败通知和预览访问权限。网站不需要云函数、托管平台 CLI、令牌或外部运行时服务。
+3. 默认分支启用 Actions 和 Issues，确保规则允许内置令牌写入行情、创建和评论 Issue。先手动运行 **Refresh market data** 的 `check`，此操作只测试并构建已有数据。
+4. 逐组取得许可后，在仓库 **Settings → Secrets and variables → Actions → Variables** 中将 `MARKET_FEEDS` 设为获准的组名，多个使用英文逗号分隔且不留空格。将 `MARKET_DATA_ENABLED` 设为 `true` 才会启用。未获授权的组保持关闭。无须部署 Secrets。
+5. 手动选择已启用组，检查日志与变更。行情有变且测试、构建成功时，只提交四个 JSON 中发生变化的文件。到平台验证部署 SHA、行情日期和时间。GitHub 的机器人 push 不递归触发普通 Actions，平台通过 Git 应用独立接收事件。Vercel Hobby 私有仓库有作者限制，须实测机器人推送。
+
+| 更新组 | 北京时间计划 | 更新内容 |
 | --- | --- | --- |
-| NDX | 1985-10-01 | [Nasdaq 经 FRED](https://fred.stlouisfed.org/series/NASDAQ100) 日收盘。1986 年以前和 2002-01-29 由 [Yahoo Finance ^NDX](https://finance.yahoo.com/quote/%5ENDX/history/) 补充 |
-| SPX | 1927-12-30 | [S&P DJI 经 FRED](https://fred.stlouisfed.org/series/SP500) 约十年滚动窗口，历史由 [Yahoo Finance ^GSPC](https://finance.yahoo.com/quote/%5EGSPC/history/) 补齐。1957-03-04 正式推出前为前身或回溯数据 |
-| 黄金 | 1970-01-02 | [世界黄金协会](https://www.gold.org/goldhub/data/gold-prices) 伦敦黄金 PM 基准价，美元/金衡盎司，含早期定盘价。取 lbma_pm_usd，按年读取以避免长期图表抽样 |
-| USD/CNY | 1981-01-02 | [美联储 H.10 经 FRED](https://fred.stlouisfed.org/series/DEXCHUS) 纽约午间买入汇率，每美元折合人民币，日值按周发布 |
+| daily | 周二至周六 12:37 | 原四项日线，含 WGC 黄金 |
+| research | 周一至周六 18:37 | 四项 A 股、现货银、六项全收益、历史滚动市盈率、CPI、Shiller |
+| cn | 周一至周五 17:23 | A 股名单、权重、估值、行业及行情 |
+| us | 周二至周六 10:43 | 美股成分、行业、权重和报价 |
+| latest | 周一至周五 UTC 每三小时第 13 分，另加周六 00:13 UTC | 九资产延迟快照，独立于日线 |
 
-首次快照对比了两个指数与 FRED 的相同日期报价。NDX 重合 10,319 天、SPX 重合 2,512 天。两源历史值有差异，重合日采用 FRED。NDX 剔除 1998-07-03、2001-01-01、2019-04-19 休市记录。未对缺失的指数行情做插值。金价与汇率沿用提供方观测日期，原始系列可能含沿用前值的报价。
+本地按授权范围运行 `python3 -m scripts.market 组名`。cn 和 us 另需 `python3 -m pip install -r scripts/requirements.txt`，cn 需系统 `pdftotext`。本地命令直接取数，不读取 GitHub 变量。定时任务按 UTC 执行，可能排队，公开仓库连续 60 天没有活动时可能停调。全开每月约 270 次检查，实际部署取决于变更。留意 [Pages 免费构建限额](https://developers.cloudflare.com/pages/platform/limits/)、[Hobby 用途及流量](https://vercel.com/docs/plans/hobby) 和数据授权费用。
 
-汇率有变化时，再用[美联储 H.10 官方日汇率包](https://www.federalreserve.gov/datadownload/Choose.aspx?rel=H10)的人民币列 `RXI_N.B.CH` 核对最近 10 个工作日。两个渠道来自同一发布机构，仅能校验传输、口径和发布进度。若日期、数值或文件结构不符，暂停整批提交，等两端同步后重跑。首次复核[美联储历史表](https://www.federalreserve.gov/releases/h10/hist/dat00_ch.htm)的 2000-01-03 至 2026-12-11 共 6,756 个有效报价，与快照逐日一致。
+### 失败保护与恢复
 
-### 授权和稳定性核查（2026-12-18）
+临时网络错误最多请求 4 次，遵守限流。对日期、重叠、异常涨跌、修订、数量、权重和覆盖率进行检查。按组验证后以临时文件原子替换，不强推，冲突时停止。不同组不互相覆盖。失败使用同一 GitHub Issue 汇报，另需订阅 Actions 邮件。取消、权限失效或停调可能无法创建 Issue。
 
-| 来源 | 审核结论 |
-| --- | --- |
-| [FRED 服务条款](https://fred.stlouisfed.org/legal/) | 公开下载不自动授予第三方数据使用权。图表 CSV 不提供本项目的可用性保证。核实自动访问方式、限额与引用要求，避免高频提取。 |
-| [NASDAQ100](https://fred.stlouisfed.org/series/NASDAQ100) | FRED 标注需事先批准。公开展示、导出及历史数据分发须确认 Nasdaq 授权。 |
-| [SP500](https://fred.stlouisfed.org/series/SP500) | FRED 仅保留约十年日线。S&P DJI 明确要求复制前取得书面许可，页面列出 index_services@spdji.com。 |
-| [Yahoo 历史补录](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) | 自动采集需要事先明确许可，归档接口也有被限流的风险。更新器已移除自动回源和全量重抓，原有历史版本仍需核实权利，删除本地快照无法自动重建。 |
-| [世界黄金协会条款](https://www.gold.org/terms-and-conditions) 与 [LBMA](https://www.lbma.org.uk/prices-and-data/lbma-precious-metal-prices) | 协会仅明确允许个人非商业保存、展示和打印，限制抓取和再分发。基准数据另需向 [ICE Benchmark Administration](https://www.ice.com/iba/lbma-gold-price) 核实用途及分发许可。图表接口有抽样和版本变化风险，未取得适用许可前请勿启用自动提取或发布。 |
-| [DEXCHUS](https://fred.stlouisfed.org/series/DEXCHUS) | FRED 标为公共领域并请求引用。[美联储理事会](https://www.federalreserve.gov/disclaimer.htm)允许复制、分发未另行标注的公开信息。保留美联储理事会、FRED、序列名和链接。注意周度发布时滞及独立的渠道使用条款。 |
+若上游误报，先关闭相应更新组，从已验证提交恢复对应文件并运行测试、构建，经审核后合入。若提交成功而线上未更新，检查 Git 集成的仓库和分支权限、作者限制与忽略规则，在平台重新构建同一提交。关闭更新不会撤回已分发文件。
 
-尚未核实有可免费再分发、覆盖同等历史且口径相同的两项指数和伦敦黄金 PM 日线。ETF、期货、现货和月均价格会改变回测结果，不作自动替换。若取得授权文件，可将相应取数函数替换为读取同口径文件，继续使用原有日期、重叠区间和修订检查。
+## 项目结构
 
-本次核查未取得任何额外授权。要公开运行须取得覆盖自动获取、存储、展示、嵌入完整日线与 CSV 下载的许可，或改用允许这些用途的来源并重新核对口径。关闭 CSV 按钮仍会分发 HTML 内嵌的原始数据。历史表现不代表未来收益。
-
-## 指标约定
-
-- 两个指数均使用价格指数，不计股息与再投资。黄金是定盘价，非期货连续合约。汇率上涨代表美元相对人民币升值。
-- 月、年及区间收益使用期末值除以上期末或起始值再减一。第一个没有上期末基准的周期不列收益。快捷区间以目标日或之前的最近报价为基准，自定义区间取范围内首尾报价。未完成的月份或年份按最新值计算。
-- 年化收益为价格比的 `365.2425 / 实际自然日数` 次方减一。区间不足 365 天不展示年化。年化波动率为相邻观测简单收益的样本标准差乘以 √252。均线按交易观测数计算。
-- 回撤为当日值除以所选区间截至当日最高价减一，重回或超过前高即完成修复。滚动收益以每个结束日向前指定年数的周年日或其之前最后一条观测为起点，样本重叠。
-- 跨资产比较取共同日期交集，保留各自报价币种和单位，按起点归一化。不同市场日内定价时刻不一致。人民币估值按当日或之前最近的汇率折算，容忍最多 8 天的间隔，末端不超过最新汇率日，未模拟发布时滞。
-- 每月指定日或同月其后第一个观测日买入。费率从投入中扣除，允许零碎份额。盈亏率为期末市值除以累计本金减一。XIRR 以各笔实际出资为负现金流、末日清仓为正现金流，按 365 天折现求根。无税、息、卖出费用、跟踪误差与冲击成本。
-
-## 维护
-
-| 文件 | 职责 |
-| --- | --- |
-| `data/prices.json` | updatedAt 为 UTC 快照时间，prices 按资产保存日期和价格，初始时间采用原快照首次 Git 入库时间 |
-| `scripts/update.py` | 数据获取、合并、异常检测和落盘，使用 Python 标准库 |
-| `src/finance.ts` | 日期、收益、回撤、汇率换算与现金流纯函数 |
-| `src/chart.ts` | SVG 坐标、图形、鼠标和触摸交互 |
-| `src/ui.ts`、`src/app.ts`、`src/style.css` | 资产配置、收益日历、页面状态和主题 |
-| `scripts/build.mjs` | 打包脚本、字体、样式和行情，保留图标与字体许可 |
-
-`npm test` 执行公式、历史节点和更新器测试。`npm run test:browser` 使用系统 Chromium 做离线交互及多尺寸检查，默认路径为 `/usr/bin/chromium`，可设置 `CHROMIUM_PATH` 覆盖。增加资产时须补充数据适配、观测验证规则、界面元数据、计价方式、数据说明和测试。
+`src/data.ts` 定义资产、来源和币种转换，`finance.ts` 处理纯计算，`chart.ts` 注册 ECharts 按需模块，`ui.ts` 提供公共组件，`research.ts` 与 `invest.ts` 组织研究页面，`app.ts` 管理交互和导航。`scripts/build.mjs` 校验并内嵌静态资源，`scripts/update.py` 维护初始四项历史，`scripts/market.py` 管理其他来源及分组任务。图标、字体和图表依赖的许可随构建产物保留。

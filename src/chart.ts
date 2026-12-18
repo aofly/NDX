@@ -1,155 +1,314 @@
+import * as ec from 'echarts/core'
+import { LineChart, BarChart, TreemapChart, PieChart } from 'echarts/charts'
+import {
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  MarkPointComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+} from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import { last, type Series } from './finance.ts'
+ec.use([
+  LineChart,
+  BarChart,
+  TreemapChart,
+  PieChart,
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  MarkPointComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+  CanvasRenderer,
+])
 export const num = (v: number, n = 2) =>
-  Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: n, minimumFractionDigits: n }) : '—'
-export const percent = (v: number, n = 2, sign = true) =>
-  Number.isFinite(v) ? (sign && v > 0 ? '+' : '') + num(v * 100, n) + '%' : '—'
-export type Line = { name: string; color: string; rows: Series; dash?: boolean }
-export type Chart = {
-  lines: Line[]
-  log?: boolean
-  pct?: boolean
-  fill?: boolean
-  tag?: boolean
-  precision?: number
-  zero?: boolean
+  Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }) : '—'
+export const percent = (v: number, n = 2) =>
+  Number.isFinite(v) ? (v > 0 ? '+' : '') + num(100 * v, n) + '%' : '—'
+export const tone = (v: number) => (v > 0 ? 'up' : v < 0 ? 'down' : '')
+export const palette = [
+  '#3268ff',
+  '#ec9c26',
+  '#8d64ea',
+  '#00a99b',
+  '#ed6887',
+  '#53a7da',
+  '#ad7e5b',
+  '#7b84ba',
+  '#809b3c',
+  '#cc53be',
+  '#678aae',
+  '#686e81',
+]
+export const css = (s: string) =>
+  getComputedStyle(document.documentElement)
+    .getPropertyValue('--' + s)
+    .trim()
+export const esc = (x: unknown) =>
+  String(x).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+type Option = ec.EChartsCoreOption
+let jobs: (() => Option)[] = []
+let charts: ec.ECharts[] = []
+const observer = new ResizeObserver((items) => {
+  for (const el of items) ec.getInstanceByDom(el.target as HTMLElement)?.resize()
+})
+export function clearCharts() {
+  observer.disconnect()
+  charts.forEach((c) => c.dispose())
+  charts = []
+  jobs = []
 }
-const compact = (x: number) => Math.round(x * 10) / 10
-export function spark(rows: Series, color: string, id: string) {
-  const vs = rows.map((r) => r[1])
-  const lo = Math.min(...vs),
-    spread = Math.max(...vs) - lo || 1
-  const points = vs
-    .map((p, i) => compact((114 * i) / (vs.length - 1)) + ',' + compact(36 - ((p - lo) / spread) * 32))
-    .join(' ')
-  return `<svg viewBox="0 0 115 48" preserveAspectRatio="none" class="spark" aria-hidden="true">
-    <defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
-    <polygon points="0,48 ${points} 114,48" fill="url(#${id})"/><polyline fill="none" stroke="${color}" stroke-linejoin="round" stroke-width="1.75" vector-effect="non-scaling-stroke" points="${points}"/></svg>`
+export function plot(job: () => Option, cls = 'plot') {
+  const id = jobs.push(job) - 1
+  return '<div class="' + cls + '" data-chart="' + id + '"></div>'
 }
-function scale(lo: number, hi: number, count: number) {
-  const rough = (hi - lo) / count
-  const mag = 10 ** Math.floor(Math.log10(rough))
-  const step = mag * ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((v) => v >= rough / mag) ?? 10)
-  const ticks = []
-  for (let i = Math.ceil(lo / step); i <= Math.floor(hi / step); i++) ticks.push(i * step)
-  return { ticks, step }
-}
-export function draw(el: HTMLElement, spec: Chart) {
-  const { lines, log, pct, fill, tag, zero, precision = 2 } = spec
-  const w = el.clientWidth,
-    h = el.clientHeight
-  if (w < 100 || h < 90) return
-  const small = w < 600,
-    rows = lines[0].rows
-  const fmt = (p: number) => (pct ? percent(p) : num(p, precision))
-  const start = Date.parse(rows[0][0]),
-    end = Date.parse(last(rows)[0])
-  const t = (v: number) => (log ? Math.log10(v) : v)
-  const values = lines.flatMap((l) => l.rows.map((r) => t(r[1])))
-  let min = Math.min(...values),
-    max = Math.max(...values)
-  if (zero) {
-    min = Math.min(min, 0)
-    max = Math.max(max, 0)
-  }
-  const spread = max - min || Math.abs(max) * 0.02 || 1
-  const lo = min - 0.065 * spread,
-    hi = max + 0.075 * spread
-  const mult = pct ? 100 : 1
-  const { ticks, step } = scale(lo * mult, hi * mult, h / 52)
-  let places = 0
-  while (places < 6 && Math.abs(step * 10 ** places - Math.round(step * 10 ** places)) > 1e-6) places++
-  const labels = ticks.map((k) =>
-    log
-      ? num(10 ** k, Math.max(0, Math.min(4, 1 - Math.floor(Math.log10(10 ** k * step)))))
-      : num(k, places) + (pct ? '%' : ''),
-  )
-  const left = 12 + Math.max(...labels.map((l) => l.length)) * (small ? 6.1 : 7.1)
-  const right = w - (tag && !small ? 81 : 8),
-    bottom = h - 30
-  const x = (d: string) => compact(left + ((right - left) * (Date.parse(d) - start)) / (end - start))
-  const y = (v: number) => compact(6 + ((hi - v) * (bottom - 6)) / (hi - lo))
-  const color = lines[0].color
-  let svg = `<svg width="${w}" height="${h}" aria-hidden="true"><defs>
-    <linearGradient id="wash" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".34"/><stop offset="1" stop-color="${color}" stop-opacity=".015"/></linearGradient></defs>`
-  ticks.forEach((k, i) => {
-    const a = y(k / mult)
-    svg += `<path stroke="var(--grid)" stroke-dasharray="4 4" d="M${left} ${a}H${right}"/><text x="${left - 12}" y="${a + 4}" text-anchor="end">${labels[i]}</text>`
-  })
-  const years = (end - start) / 31556952000
-  const slots = Math.max(2, Math.floor((right - left) / (small ? 77 : 90)))
-  const dates: string[] = []
-  if (years > 2) {
-    const stride = Math.ceil((years - 0.02) / slots)
-    for (let year = +rows[0][0].slice(0, 4) + 1; year <= +last(rows)[0].slice(0, 4); year += stride)
-      dates.push(year + '-01-01')
-  } else {
-    for (let i = 0; i < slots; i++) dates.push(rows[Math.round(((rows.length - 1) * i) / (slots - 1))][0])
-  }
-  for (const d of dates) {
-    const a = x(d)
-    const label = years > 2 ? d.slice(0, 4) : years > 0.65 ? d.slice(0, 7) : d.slice(5)
-    svg += `<text x="${Math.min(w - 1 - label.length * 3.4, a)}" y="${h - 4}" text-anchor="middle">${label}</text>`
-  }
-  if (zero) svg += `<path stroke="var(--muted)" opacity=".55" d="M${left} ${y(0)}H${right}"/>`
-  lines.forEach(({ color, rows, dash }, i) => {
-    if (!rows.length) return
-    const path = 'M' + rows.map(([d, p]) => x(d) + ',' + y(t(p))).join(' ')
-    if (fill && !i) svg += `<path d="${path}V${bottom}H${left}Z" fill="url(#wash)"/>`
-    svg += `<path d="${path}" stroke="${color}" fill="none" stroke-width="${i ? 1.55 : 2}" stroke-linejoin="round" ${dash ? 'stroke-dasharray="5 3"' : ''}/>`
-  })
-  if (tag) {
-    const v = last(rows)[1],
-      a = y(t(v))
-    if (!small)
-      svg += `<path d="M${left} ${a}H${right + 7}" stroke="${color}" stroke-dasharray="4 4" opacity=".65"/><rect x="${right + 6}" y="${a - 12}" width="75" height="24" rx="5" fill="var(--tag)"/><text style="fill:white;font-weight:600" x="${right + 43.5}" y="${a + 4}" text-anchor="middle">${fmt(v)}</text>`
-    svg += `<circle cx="${right}" cy="${a}" r="8" fill="${color}" fill-opacity=".22"/><circle cx="${right}" cy="${a}" r="4" stroke="var(--panel)" stroke-width="1.5" fill="${color}"/>`
-  }
-  el.innerHTML = svg + '<g id="pointer"></g></svg><div class="tip" hidden></div>'
-  const tip = el.querySelector<HTMLElement>('.tip')!,
-    cursor = el.querySelector('#pointer')!
-  const lookup = lines.map((l) => new Map(l.rows))
-  let idx = rows.length - 1
-  function show() {
-    const d = rows[idx][0],
-      a = x(d)
-    cursor.innerHTML = `<path stroke="var(--muted)" stroke-dasharray="4 4" d="M${a} 4V${bottom}"/>`
-    tip.innerHTML = '<b>' + d + '</b>'
-    lines.forEach((line, i) => {
-      const val = lookup[i].get(d)
-      if (val === undefined) return
-      cursor.innerHTML += `<circle cx="${a}" cy="${y(t(val))}" r="4" stroke="var(--panel)" fill="${line.color}"/>`
-      tip.innerHTML += `<div><span><i style="background:${line.color}"></i>${line.name}</span><strong>${fmt(val)}</strong></div>`
+export function paint() {
+  document.querySelectorAll<HTMLElement>('[data-chart]').forEach((el) => {
+    const c = ec.init(el, undefined, {
+      renderer: 'canvas',
+      devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
     })
-    tip.hidden = false
-    tip.style.left = Math.max(0, a + tip.offsetWidth + 15 > w ? a - tip.offsetWidth - 12 : a + 12) + 'px'
-  }
-  el.onpointermove = (e) => {
-    const target = e.clientX - el.getBoundingClientRect().left
-    let a = 0,
-      b = rows.length - 1
-    while (a < b) {
-      const mid = (a + b) >> 1
-      if (x(rows[mid][0]) < target) a = mid + 1
-      else b = mid
+    charts.push(c)
+    c.setOption({
+      animation: false,
+      color: palette,
+      textStyle: { fontFamily: 'Inter, system-ui, sans-serif', color: css('text') },
+      ...jobs[+el.dataset.chart!](),
+    })
+    observer.observe(el)
+    if (el.id === 'chart' || el.parentElement?.id === 'chart') {
+      el.tabIndex = 0
+      let index = Number(el.parentElement?.dataset.len) - 1
+      el.onkeydown = (e) => {
+        if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          e.preventDefault()
+          index = Math.min(
+            Number(el.parentElement?.dataset.len) - 1,
+            Math.max(0, index + (e.key === 'ArrowLeft' ? -1 : 1)),
+          )
+          c.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: index })
+        }
+      }
     }
-    idx = a > 0 && target - x(rows[a - 1][0]) < x(rows[a][0]) - target ? a - 1 : a
-    show()
-  }
-  el.onpointerdown = el.onpointermove
-  el.onpointerleave = (e) => {
-    if (e.pointerType !== 'touch') {
-      tip.hidden = true
-      cursor.innerHTML = ''
+  })
+}
+export function spark(xs: Series, cls: string) {
+  return plot(() => {
+    const color = css(cls || 'muted')
+    return {
+      grid: { left: 1, right: 1, top: 4, bottom: 1 },
+      xAxis: { type: 'category', show: false, boundaryGap: false },
+      yAxis: { show: false, scale: true },
+      series: [
+        {
+          type: 'line',
+          silent: true,
+          data: xs.map((r) => r[1]),
+          symbol: 'none',
+          lineStyle: { width: 1.55, color },
+          areaStyle: {
+            color: new ec.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: color + '47' },
+              { offset: 1, color: color + '00' },
+            ]),
+          },
+        },
+      ],
     }
+  }, 'spark')
+}
+export function tooltip() {
+  return {
+    confine: true,
+    backgroundColor: css('panel'),
+    borderColor: css('border'),
+    textStyle: { color: css('text'), fontSize: 12 },
+    extraCssText: 'box-shadow:0 6px 24px #14275614;border-radius:10px',
   }
-  el.onblur = () => {
-    tip.hidden = true
-    cursor.innerHTML = ''
-  }
-  el.onkeydown = (e) => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      idx = Math.min(rows.length - 1, Math.max(0, idx + (e.key === 'ArrowLeft' ? -1 : 1)))
-      show()
+}
+type Line = { label: string; xs: Series; color?: string }
+export function lines(
+  items: Line[],
+  opts: {
+    log?: boolean
+    pct?: boolean
+    main?: boolean
+    zero?: boolean
+    events?: string[][]
+    digits?: number
+  } = {},
+) {
+  if (!items.length || items[0].xs.length < 2)
+    return '<div class="empty">该区间的共同报价不足，请调整日期或资产。</div>'
+  const dates = items[0].xs.map((r) => r[0])
+  const fmt = (p: number) => (opts.pct ? percent(p) : num(p, opts.digits ?? 2))
+  return plot(() => {
+    const small = innerWidth < 640
+    const step = Math.ceil(dates.length / (small ? 4 : 8))
+    const span = +last(dates).slice(0, 4) - +dates[0].slice(0, 4)
+    const showLegend = items.length > 1
+    return {
+      grid: {
+        left: small ? 8 : 19,
+        right: small ? 7 : 18,
+        top: showLegend ? 50 : 24,
+        bottom: 30,
+        containLabel: true,
+        outerBoundsMode: 'none',
+      },
+      legend: {
+        show: showLegend,
+        type: 'scroll',
+        top: 2,
+        left: 8,
+        itemWidth: 17,
+        itemHeight: 7,
+        textStyle: { color: css('muted'), fontSize: 11 },
+      },
+      tooltip: {
+        ...tooltip(),
+        trigger: 'axis',
+        axisPointer: { type: 'line', lineStyle: { color: css('muted'), type: 'dashed' } },
+        valueFormatter: (n: number) => (n == null ? '—' : fmt(n)),
+      },
+      xAxis: {
+        type: 'category',
+        data: dates,
+        boundaryGap: false,
+        axisTick: { show: false },
+        axisLine: { show: false },
+        axisLabel: {
+          color: css('muted'),
+          fontSize: 11,
+          margin: 16,
+          hideOverlap: true,
+          interval: step - 1,
+          formatter: (s: string) => (span > 6 ? s.slice(0, 4) : span > 0 ? s.slice(0, 7) : s.slice(5)),
+        },
+      },
+      yAxis: {
+        type: opts.log ? 'log' : 'value',
+        scale: !opts.zero,
+        splitNumber: 5,
+        position: 'right',
+        axisLabel: {
+          color: css('muted'),
+          fontSize: 11,
+          margin: 10,
+          formatter: (v: number) =>
+            opts.pct
+              ? num(v * 100, Math.abs(v) < 0.1 ? 1 : 0) + '%'
+              : num(v, Math.abs(v) < 10 ? 2 : Math.abs(v) < 100 ? 1 : 0),
+        },
+        splitLine: { lineStyle: { color: css('line'), type: 'dashed' } },
+      },
+      dataZoom: [
+        {
+          type: 'inside',
+          zoomOnMouseWheel: 'ctrl',
+          moveOnMouseMove: 'shift',
+          preventDefaultMouseMove: false,
+          filterMode: 'none',
+        },
+      ],
+      series: items.map(({ label, xs, color }, i) => {
+        const c = color || palette[i % palette.length],
+          byDate = xs.length === dates.length ? null : new Map(xs)
+        return {
+          type: 'line',
+          name: label,
+          data: byDate ? dates.map((d) => byDate.get(d) ?? null) : xs.map((r) => r[1]),
+          symbol: 'circle',
+          symbolSize: 6,
+          showSymbol: false,
+          itemStyle: { color: c },
+          lineStyle: { width: i ? 1.55 : 2.1, color: c },
+          emphasis: { focus: 'series' },
+          areaStyle:
+            i || (!opts.main && items.length > 1)
+              ? undefined
+              : {
+                  color: new ec.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: c + '58' },
+                    { offset: 1, color: c + '03' },
+                  ]),
+                },
+          markPoint:
+            !i && opts.main
+              ? {
+                  silent: true,
+                  data: [
+                    {
+                      coord: [last(dates), last(xs)[1]],
+                      symbol: 'circle',
+                      symbolSize: 9,
+                      itemStyle: {
+                        color: c,
+                        borderWidth: 2,
+                        borderColor: css('panel'),
+                        shadowColor: c + '55',
+                        shadowBlur: 7,
+                      },
+                    },
+                  ],
+                }
+              : undefined,
+          markLine:
+            !i && opts.events
+              ? {
+                  silent: true,
+                  symbol: 'none',
+                  lineStyle: { color: css('muted') },
+                  label: { position: 'insideEndBottom', fontSize: 10, color: css('muted'), formatter: '{b}' },
+                  data: opts.events
+                    .filter(([d]) => d >= dates[0] && d <= last(dates))
+                    .map(([d, name]) => ({ name, xAxis: dates.find((x) => x >= d) })),
+                }
+              : undefined,
+        }
+      }),
     }
-  }
+  })
+}
+export function histogram(values: number[]) {
+  if (!values.length) return ''
+  const min = Math.min(...values),
+    max = Math.max(...values),
+    width = (max - min || 0.01) / 16
+  const bins = Array(16).fill(0)
+  values.forEach((v) => bins[Math.min(15, Math.floor((v - min) / width))]++)
+  return plot(
+    () => ({
+      grid: { left: 48, right: 15, bottom: 38, top: 20 },
+      tooltip: { ...tooltip(), trigger: 'axis' },
+      xAxis: {
+        type: 'category',
+        data: bins.map((_, i) => percent(min + i * width, 1) + ' ～ ' + percent(min + (i + 1) * width, 1)),
+        axisLabel: { formatter: (s: string) => s.split(' ')[0], color: css('muted') },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { color: css('muted') },
+        splitLine: { lineStyle: { color: css('line') } },
+      },
+      series: [
+        {
+          type: 'bar',
+          name: '样本数',
+          data: bins.map((value, i) => ({
+            value,
+            itemStyle: {
+              color: css(min + (i + 0.5) * width >= 0 ? 'up' : 'down'),
+              borderRadius: [4, 4, 0, 0],
+            },
+          })),
+        },
+      ],
+    }),
+    'plot short',
+  )
 }
