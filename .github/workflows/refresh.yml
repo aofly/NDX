@@ -22,7 +22,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version-file: '.node-version'
           cache: npm
       - uses: actions/setup-python@v6
         with:
@@ -34,7 +34,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Save verified observations
-        id: save
         if: vars.MARKET_DATA_ENABLED == 'true'
         run: |
           if git diff --quiet -- data/prices.json; then exit 0; fi
@@ -43,27 +42,6 @@ jobs:
           git add -- data/prices.json
           git commit -m "data: refresh daily market observations"
           git push origin "HEAD:$GITHUB_REF"
-          echo 'changed=true' >> "$GITHUB_OUTPUT"
-      - name: Deploy verified static page to Vercel
-        if: vars.MARKET_DATA_ENABLED == 'true' && (steps.save.outputs.changed == 'true' || github.event_name == 'workflow_dispatch' || github.run_attempt > 1)
-        timeout-minutes: 5
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_TELEMETRY_DISABLED: '1'
-        run: |
-          : "${VERCEL_TOKEN:?Missing VERCEL_TOKEN}" "${VERCEL_ORG_ID:?Missing VERCEL_ORG_ID}" "${VERCEL_PROJECT_ID:?Missing VERCEL_PROJECT_ID}"
-          # Use the Build Output API outside the checkout. Upload only the tested page.
-          site="$RUNNER_TEMP/market-site"
-          mkdir -p "$site/.vercel/output/static"
-          cp dist/index.html "$site/.vercel/output/static/"
-          echo '{"version":3}' > "$site/.vercel/output/config.json"
-          cd "$site"
-          deploy() {
-            npx --yes --ignore-scripts vercel@69.5.0 deploy --prod --prebuilt --yes --token "$VERCEL_TOKEN"
-          }
-          deploy || { sleep 20; deploy; }
       - name: Report failures in a single GitHub issue
         if: failure()
         env:
@@ -71,11 +49,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          echo "::error::行情更新或部署失败，请检查 $url"
-          title='[NDX] 行情更新或部署失败'
-          number=$(gh issue list --author 'github-actions[bot]' --state open --json number,title --jq '.[] | select(.title=="[NDX] 行情更新或部署失败") | .number' | head -1)
+          echo "::error::行情更新或构建失败，请检查 $url"
+          title='[NDX] 行情更新或构建失败'
+          number=$(gh issue list --author 'github-actions[bot]' --state open --json number,title --jq '.[] | select(.title=="[NDX] 行情更新或构建失败") | .number' | head -1)
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "再次失败。查看运行日志 $url"
           else
-            gh issue create --title "$title" --body "请检查运行日志 $url 。修复后重新运行工作流，确认站点更新后关闭此问题。"
+            gh issue create --title "$title" --body "请检查运行日志 $url 。修复后重新运行工作流，确认数据校验和构建通过后关闭此问题。"
           fi

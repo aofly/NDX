@@ -72,6 +72,32 @@ def fred(code):
     return series((d, float(p)) for d, p in rows if d != TODAY.isoformat() and p not in ('', '.'))
 
 
+def verify_cny(prices):
+    """Compare the latest FRED quotes with the Board's ten-day H.10 daily rates package."""
+    url = ('https://www.federalreserve.gov/datadownload/Output.aspx?rel=H10'
+           '&series=60f32914ab61dfab590e0e470153e3ae&lastobs=10&from=&to='
+           '&filetype=csv&label=include&layout=seriescolumn&type=package')
+    rows = csv.reader(fetch(url).splitlines())
+    header = next((row for row in rows if row[:1] == ['Time Period']), [])
+    if header.count('RXI_N.B.CH') != 1:
+        raise ValueError('Unexpected H.10 currency columns')
+    column = header.index('RXI_N.B.CH')
+    daily = list(rows)
+    if len(daily) != 10 or any(len(row) != len(header) for row in daily):
+        raise ValueError('Incomplete H.10 daily rates')
+    # Validate dates even for holidays marked ND, which carry no quote.
+    dates = [date.fromisoformat(row[0]) for row in daily]
+    if dates != sorted(set(dates)) or any(d.weekday() >= 5 or d >= TODAY for d in dates):
+        raise ValueError('Invalid H.10 daily dates')
+    rates = series((row[0], float(row[column])) for row in daily if row[column] != 'ND')
+    if not rates or max(rates) != max(prices):
+        raise ValueError('H.10 and DEXCHUS release dates differ')
+    start = daily[0][0]
+    if rates != {d: p for d, p in prices.items() if d >= start}:
+        raise ValueError('H.10 and DEXCHUS observations differ')
+    print(f'Confirmed {len(rates)} recent rates against Federal Reserve H.10')
+
+
 def gold(previous):
     # Include a reference week at the turn of the year, even before the first PM fixing.
     start = (date.fromisoformat(max(previous)) - timedelta(days=7)).year
@@ -147,6 +173,8 @@ def main():
         previous = series(old[key])
         fresh = fred(code) if code else gold(previous)
         data[key] = merge(key, previous, fresh)
+        if key == 'CNY' and data[key] != previous:
+            verify_cny(data[key])
     # Both US indexes use the same sessions. One release can lag at the tail.
     ndx, spx = data['NDX'], data['SPX']
     first, last = max(min(ndx), min(spx)), min(max(ndx), max(spx))

@@ -29,6 +29,22 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             update.fred('SP500')
 
+    @patch('scripts.update.fetch')
+    def test_h10_matches_by_series_and_date(self, fetch):
+        dates = [f'2024-01-{d:02}' for d in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12)]
+        rates = {d: 7.15 for d in dates[1:]}
+        report = 'Series Description,Other,Chinese Yuan\n"Time Period","OTHER","RXI_N.B.CH"\n'
+        report += '\n'.join(f'{d},123,{rates.get(d, "ND")}' for d in dates)
+        fetch.return_value = report
+        update.verify_cny({'1981-01-02': 1.52, **rates})
+        for invalid in [report.replace('RXI_N.B.CH', 'OTHER'), report.rsplit('\n', 1)[0],
+                        report.replace(dates[0], dates[1]),
+                        report.replace('7.15', '7.16', 1), report.replace('7.15', 'ND', 1),
+                        report[:-4] + 'ND', '<html>error</html>']:
+            with self.subTest(report=invalid), self.assertRaises(ValueError):
+                fetch.return_value = invalid
+                update.verify_cny(rates)
+
     @patch('scripts.update.time.sleep')
     @patch('scripts.update.urlopen')
     def test_retry_with_rate_limit_and_backoff(self, opener, sleep):
@@ -64,7 +80,8 @@ class SnapshotTests(unittest.TestCase):
         with patch.object(update, 'fred', return_value=main_feed), patch.object(update, 'gold', return_value=gold_feed):
             update.main()
 
-    def test_all_four_change_together_then_no_op(self):
+    @patch('scripts.update.verify_cny')
+    def test_all_four_change_together_then_no_op(self, verify):
         self.run_feeds(self.new, self.new)
         after = self.file.read_bytes()
         snapshot = json.loads(after)
@@ -74,6 +91,13 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(dict(rows), self.new)
         self.run_feeds(self.new, self.new)
         self.assertEqual(after, self.file.read_bytes())
+        verify.assert_called_once_with(self.new)
+
+    @patch('scripts.update.verify_cny', side_effect=ValueError('H.10 mismatch'))
+    def test_failed_fx_check_keeps_all_four_series(self, verify):
+        with self.assertRaisesRegex(ValueError, 'H.10 mismatch'):
+            self.run_feeds(self.new, self.new)
+        self.assertEqual(self.before, self.file.read_bytes())
 
     def test_partial_failure_never_replaces_good_file(self):
         for bad in [{}, {'2024-01-02': 100}, {**self.new, '2024-01-15': 130},
@@ -85,7 +109,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_index_gap_keeps_existing_snapshot(self):
         extra = {**self.new, '2024-01-10': 100}
-        with patch.object(update, 'fred', side_effect=[extra, self.new, self.new]), \
+        with patch.object(update, 'fred', side_effect=[extra, self.new, self.old]), \
              patch.object(update, 'gold', return_value=self.new), \
              self.assertRaisesRegex(ValueError, 'Index session mismatch'):
             update.main()
