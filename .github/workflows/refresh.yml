@@ -2,7 +2,7 @@ name: Refresh market data
 on:
   push:
     branches: [main]
-    paths: [package.json, .github/workflows/refresh.yml]
+    paths: [package.json, scripts/update.py, .github/workflows/refresh.yml]
   schedule:
     - cron: '19 1 * * 2,3' # Fed H.10 weekly publication and holiday catch-up
     - cron: '37 4 * * 2-6' # Original index / gold / FX archive

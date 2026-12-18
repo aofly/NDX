@@ -10,6 +10,19 @@ from scripts import update
 
 
 class UpdateTests(unittest.TestCase):
+    @patch('scripts.update.fetch')
+    def test_official_h10_units_date_and_holiday(self, fetch):
+        fetch.return_value = ('Rates in Chinese yuan per U.S. dollar'
+                              '<tr><th id="r1"> 1-JAN-24 </th><td headers="r1"> ND </td></tr>'
+                              '<tr><th id="r2"> 2-JAN-24 </th><td headers="r2"> 7.1 </td></tr>')
+        self.assertEqual(update.board_cny(), {'2024-01-02': 7.1})
+        fetch.return_value += '<tr><td>changed</td></tr>'
+        with self.assertRaises(ValueError):
+            update.board_cny()
+        fetch.return_value = 'Rates in Japanese yen per U.S. dollar'
+        with self.assertRaises(ValueError):
+            update.board_cny()
+
     def test_reject_malformed_rows_before_merge(self):
         good = ('2020-01-02', 100)
         for row in [good, ('2020-01-01', 80), ('2020-01-04', 90), ('2999-01-01', 100),
@@ -133,20 +146,20 @@ class SnapshotTests(unittest.TestCase):
 
     @patch('scripts.update.gold', side_effect=AssertionError('restricted feed'))
     @patch('scripts.update.verify_cny')
-    @patch('scripts.update.fred')
-    def test_fx_only_confirms_once_and_then_does_not_commit(self, fred, verify, gold):
-        fred.return_value = self.old
+    @patch('scripts.update.board_cny')
+    def test_fx_only_confirms_once_and_then_does_not_commit(self, board, verify, gold):
+        board.return_value = self.old
         update.main(fx_only=True)
         first = self.file.read_bytes()
         confirmed = json.loads(first)
         self.assertEqual(confirmed['prices'], json.loads(self.before)['prices'])
         self.assertEqual(confirmed['updatedAt'], json.loads(self.before)['updatedAt'])
         self.assertEqual(confirmed['h10Through'], '2024-01-12')
-        fred.assert_called_once_with('DEXCHUS')
+        board.assert_called_once_with()
         verify.assert_called_once_with(self.old)
         update.main(fx_only=True)
         self.assertEqual(first, self.file.read_bytes())
-        fred.return_value = self.new
+        board.return_value = self.new
         update.main(fx_only=True)
         updated = json.loads(self.file.read_bytes())
         for key in ('NDX', 'SPX', 'GOLD'):
@@ -155,9 +168,9 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(dict(updated['prices']['CNY']), self.new)
 
     @patch('scripts.update.verify_cny', side_effect=ValueError('release mismatch'))
-    @patch('scripts.update.fred')
-    def test_fx_only_rejects_mismatch_even_when_unchanged(self, fred, verify):
-        fred.return_value = self.old
+    @patch('scripts.update.board_cny')
+    def test_fx_only_rejects_mismatch_even_when_unchanged(self, board, verify):
+        board.return_value = self.old
         with self.assertRaisesRegex(ValueError, 'release mismatch'):
             update.main(fx_only=True)
         self.assertEqual(self.file.read_bytes(), self.before)

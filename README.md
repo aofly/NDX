@@ -90,7 +90,7 @@ git archive --format=zip --output=../yuanguan-source.zip HEAD -- . ':(exclude)da
 
 | 更新组 | 北京时间计划 | 更新内容 |
 | --- | --- | --- |
-| fx | 周二、周三 09:19，及主分支版本或工作流文件变更 | 只获取公开领域 DEXCHUS，与美联储 H.10 交叉核验。周三用于假期或发布延迟补查 |
+| fx | 周二、周三 09:19，及主分支版本、汇率脚本或工作流变更 | 只读取[美联储 H.10 历史表](https://www.federalreserve.gov/releases/h10/hist/dat00_ch.htm)，与官方周报 CSV 交叉核验。2000 年前保留 DEXCHUS 归档。周三用于假期或发布延迟补查 |
 | daily | 周二至周六 12:37 | 原四项日线，含 WGC 黄金 |
 | research | 周一至周六 18:37 | 四项 A 股、现货银、六项全收益、历史滚动市盈率、CPI、Shiller |
 | cn | 周一至周五 17:23 | A 股名单、权重、估值、行业及行情 |
@@ -99,7 +99,7 @@ git archive --format=zip --output=../yuanguan-source.zip HEAD -- . ':(exclude)da
 
 本地按授权范围运行 `python3 -m scripts.market 组名`。cn 和 us 另需 `python3 -m pip install -r scripts/requirements.txt`，cn 需系统 `pdftotext`。本地命令直接取数，不读取 GitHub 变量。定时任务按 UTC 执行，可能排队，公开仓库连续 60 天没有活动时可能停调。全开每月约 280 次检查，实际部署取决于变更。留意 [Pages 免费构建限额](https://developers.cloudflare.com/pages/platform/limits/)、[Hobby 用途及流量](https://vercel.com/docs/plans/hobby) 和数据授权费用。
 
-`fx` 以 [美联储理事会](https://www.federalreserve.gov/disclaimer.htm) 公布的 H.10 为原始来源。首次通过时记录 `h10Through`，页面「数据说明」显示核验截止日。若只有核验标识变化，保持原始行情和快照时间不变。同一结果重复执行不会创建提交。该日期表示双方一致的最后观测日，不是任务运行时间。
+`fx` 以 [美联储理事会](https://www.federalreserve.gov/disclaimer.htm) 公布的 H.10 为原始来源。首次通过时记录 `h10Through`，页面「数据说明」显示核验截止日。若只有核验标识变化，保持原始行情和快照时间不变。同一结果重复执行不会创建提交。该日期表示两个官方文件一致的最后观测日，不是任务运行时间。
 
 ### 失败保护与恢复
 

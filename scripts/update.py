@@ -3,6 +3,7 @@ import csv
 import json
 import math
 import os
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from http.client import IncompleteRead
@@ -76,8 +77,20 @@ def fred(code):
     return series((d, float(p)) for d, p in rows if d != TODAY.isoformat() and p not in ('', '.'))
 
 
+def board_cny():
+    """The Board's history starts in 2000. The older FRED archive stays untouched."""
+    page = fetch('https://www.federalreserve.gov/releases/h10/hist/dat00_ch.htm')
+    if 'Rates in Chinese yuan per U.S. dollar' not in page:
+        raise ValueError('Unexpected H.10 currency or units')
+    rows = re.findall(r'<th [^>]*>\s*(\d+-[A-Z]+-\d+)\s*</th>\s*<td [^>]*>\s*([^\s<]+)\s*</td>', page)
+    if len(rows) != page.count('<tr>'):
+        raise ValueError('Unrecognized H.10 history format')
+    return series((datetime.strptime(d, '%d-%b-%y').date().isoformat(), float(p))
+                  for d, p in rows if p != 'ND')
+
+
 def verify_cny(prices):
-    """Compare the latest FRED quotes with the Board's ten-day H.10 daily rates package."""
+    """Compare the latest FX quotes with the Board's ten-day H.10 daily rates package."""
     url = ('https://www.federalreserve.gov/datadownload/Output.aspx?rel=H10'
            '&series=60f32914ab61dfab590e0e470153e3ae&lastobs=10&from=&to='
            '&filetype=csv&label=include&layout=seriescolumn&type=package')
@@ -95,10 +108,10 @@ def verify_cny(prices):
         raise ValueError('Invalid H.10 daily dates')
     rates = series((row[0], float(row[column])) for row in daily if row[column] != 'ND')
     if not rates or max(rates) != max(prices):
-        raise ValueError('H.10 and DEXCHUS release dates differ')
+        raise ValueError('H.10 package and history release dates differ')
     start = daily[0][0]
     if rates != {d: p for d, p in prices.items() if d >= start}:
-        raise ValueError('H.10 and DEXCHUS observations differ')
+        raise ValueError('H.10 package and history observations differ')
     print(f'Confirmed {len(rates)} recent rates against Federal Reserve H.10')
 
 
@@ -122,8 +135,10 @@ def gold(previous):
     return result
 
 
-def merge(key, previous, fresh):
+def merge(key, previous, fresh, *, board=False):
     _, minimum, incoming, age, move = FEEDS[key]
+    if board and key == 'CNY':
+        incoming = min(incoming, 6500)
     if len(previous) < minimum or len(fresh) < incoming:
         raise ValueError(f'{key} short history or response')
     latest = max(previous)
@@ -178,8 +193,13 @@ def main(*, fx_only=False):
         if fx_only and key != 'CNY':
             data[key] = previous
             continue
-        fresh = fred(code) if code else gold(previous)
-        data[key] = merge(key, previous, fresh)
+        if fx_only:
+            fresh = board_cny()
+            if {d for d in previous if d >= '2000-01-01'} - fresh.keys():
+                raise ValueError('Incomplete H.10 history')
+        else:
+            fresh = fred(code) if code else gold(previous)
+        data[key] = merge(key, previous, fresh, board=fx_only)
         if key == 'CNY' and (fx_only or data[key] != previous):
             verify_cny(data[key])
     # Both US indexes use the same sessions. One release can lag at the tail.
