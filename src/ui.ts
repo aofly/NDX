@@ -30,7 +30,7 @@ import {
   type IconNode,
 } from 'lucide'
 import { type Series, last, calendar, ratio } from './finance.ts'
-import { percent, num, spark, tone, esc } from './chart.ts'
+import { percent, num, spark, returnScale, tone, esc } from './chart.ts'
 import { assets, names, prices, keys, latest, type Key } from './data.ts'
 const marketColors: IconNode = [
   ['path', { d: 'M6.5 20V4m-4 4 4-4 4 4', stroke: 'var(--up)', 'stroke-width': '2.4' }],
@@ -67,9 +67,9 @@ const icons = {
   ChartNoAxesColumn,
   Grid2x2,
 }
-export function icon(name: keyof typeof icons, size = 17) {
+export function icon(name: keyof typeof icons, size = 18) {
   const paths: IconNode = icons[name]
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths
     .map(
       ([tag, attrs]) =>
         '<' +
@@ -109,20 +109,21 @@ export function returnsView(asset: Key, full: boolean, offset: number, xs: Serie
     full
       ? `<button class="link" data-go="2" data-tab="calendar" data-target="${target}">${target === 'annual' ? '年度收益' : '月度热力图'} ${icon('ArrowRight', 14)}</button>`
       : `<button class="link" data-go="2" data-tab="calendar" data-target="${target}">查看全部 ${icon('ChevronRight', 14)}</button>`
+  const annualColor = returnScale('year'),
+    monthlyColor = returnScale('month')
   const card = (y: string) => {
     const v = years[y],
       label = ongoing && y === all[0] ? '<small>至今</small>' : ''
     const prices = xs.filter(([d]) => d.startsWith(y))
-    return `<button class="year ${tone(v)}" data-year="${y}" title="查看 ${y} 年行情"><span>${y}${label}</span><strong>${percent(v)}</strong>${spark(
-      prices.filter((_, i) => i % 4 === 0 || i === prices.length - 1),
+    return `<button class="year ${tone(v)}" style="--heat:${annualColor(v)}" data-year="${y}" title="查看 ${y} 年行情"><span>${y}${label}</span><strong>${percent(v)}</strong>${spark(
+      prices,
       tone(v),
     )}</button>`
   }
   const cell = (v: number, annual = false) => {
-    const intensity = Math.min(1, Math.abs(v) / (annual ? 0.38 : 0.11))
     return v === undefined
       ? '<td>—</td>'
-      : `<td class="${tone(v)}" style="--alpha:${(10 + intensity * 61).toFixed(1)}%" title="${percent(v)}">${num(v * 100, 1)}</td>`
+      : `<td class="${tone(v)}" style="--heat:${annual ? annualColor(v) : monthlyColor(v)}" title="${percent(v)}">${num(v * 100, 1)}</td>`
   }
   const table = monthYears
     .map(

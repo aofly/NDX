@@ -1,17 +1,30 @@
 :root {
   color-scheme: light;
-  --bg: #f4f6fa;
+  --bg: #f5f7fb;
   --panel: #fff;
-  --soft: #f5f7fb;
-  --text: #16233c;
-  --sub: #495973;
-  --muted: #718098;
-  --border: #e3e8f0;
-  --line: #e1e7ef;
-  --blue: #285ff0;
-  --tint: #edf3ff;
-  --red: #e34553;
-  --green: #009975;
+  --soft: #f3f6fa;
+  --text: #111d34;
+  --sub: #41516b;
+  --muted: #62728b;
+  --border: #dfe6ef;
+  --line: #dae2ed;
+  --blue: #1558df;
+  --tint: #edf4ff;
+  --red: #d53146;
+  --green: #007f64;
+  --series-0: #1667f5;
+  --series-1: #dd8018;
+  --series-2: #8454dc;
+  --series-3: #00948c;
+  --series-4: #da4f7f;
+  --series-5: #279eca;
+  --series-6: #ad7350;
+  --series-7: #606fb1;
+  --series-8: #728530;
+  --series-9: #b338ad;
+  --series-10: #597da4;
+  --series-11: #686e81;
+  --heat-max: 46%;
   --up: var(--red);
   --down: var(--green);
   --pad: 24px;
@@ -24,21 +37,35 @@
     'Noto Sans CJK SC',
     sans-serif;
   font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0c1220;
-  --panel: #151e30;
-  --soft: #1d283b;
+  --bg: #0b1019;
+  --panel: #141c29;
+  --soft: #1d2737;
   --text: #eff4ff;
   --sub: #bfcae0;
-  --muted: #95a6c0;
+  --muted: #a0aec3;
   --border: #28354b;
-  --line: #303e54;
-  --blue: #7aa8ff;
-  --tint: #20365a;
+  --line: #303f54;
+  --blue: #83b4ff;
+  --tint: #1a3155;
   --red: #ff7484;
   --green: #34d7ac;
+  --heat-max: 34%;
+  --series-0: #579aff;
+  --series-1: #ffaf48;
+  --series-2: #b096ff;
+  --series-3: #32cabc;
+  --series-4: #ff82ad;
+  --series-5: #63c7ef;
+  --series-6: #e2a178;
+  --series-7: #9ba8fb;
+  --series-8: #b5c657;
+  --series-9: #ef8fe2;
+  --series-10: #98badf;
+  --series-11: #aebacc;
 }
 :root[data-market-colors='green-up'] {
   --up: var(--green);
@@ -58,13 +85,10 @@ body {
   background: var(--bg);
   color: var(--text);
 }
-svg,
-img,
-canvas {
-  display: block;
-}
 svg {
+  display: block;
   flex-shrink: 0;
+  shape-rendering: geometricPrecision;
 }
 button,
 input,
@@ -150,16 +174,17 @@ footer,
   align-items: center;
 }
 .bar {
-  height: 76px;
-  gap: 18px;
+  height: 72px;
+  gap: 16px;
 }
 .brand {
-  gap: 8px;
+  gap: 10px;
   font-size: 24px;
-  letter-spacing: 1.2px;
+  letter-spacing: 1px;
 }
-.brand img {
-  width: 42px;
+.brand svg {
+  width: 36px;
+  height: auto;
 }
 .brand strong {
   font-weight: 850;
@@ -180,7 +205,7 @@ nav {
 nav button {
   position: relative;
   height: 100%;
-  font-weight: 550;
+  font-weight: 560;
   color: var(--sub);
   gap: 8px;
   font-size: 15px;
@@ -201,7 +226,7 @@ nav [aria-current]::after {
   border-radius: 3px;
 }
 .tools {
-  gap: 7px;
+  gap: 6px;
   color: var(--sub);
 }
 .tools em {
@@ -212,10 +237,12 @@ nav [aria-current]::after {
 }
 .status {
   font-size: 13px;
+  font-weight: 500;
+  min-height: 36px;
 }
 .icon {
-  height: 34px;
-  width: 34px;
+  height: 36px;
+  width: 36px;
   color: var(--sub);
   border-radius: 9px;
 }
@@ -228,7 +255,7 @@ nav [aria-current]::after {
   color: var(--blue);
 }
 main {
-  padding-top: 24px;
+  padding-top: 20px;
 }
 main,
 .returns {
@@ -246,16 +273,14 @@ main,
   min-width: 0;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 17px;
-  box-shadow:
-    0 3px 9px #19315b03,
-    0 1px 2px #19315b03;
+  border-radius: 16px;
+  box-shadow: 0 2px 5px #172c5005;
   padding: var(--pad);
 }
 .focus {
   display: flex;
   flex-direction: column;
-  padding: 26px 28px 23px;
+  padding: 24px 28px;
 }
 .quotehead,
 .heading,
@@ -280,12 +305,13 @@ footer {
 }
 .picker strong {
   font-size: 21px;
-  letter-spacing: -0.4px;
+  letter-spacing: -0.2px;
+  font-weight: 680;
 }
 .picker small {
   color: var(--muted);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
 }
 .picker > svg:last-of-type {
   color: var(--muted);
@@ -307,29 +333,29 @@ footer {
 }
 .quote {
   margin-top: 7px;
-  gap: 13px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 .quote strong {
   font-size: clamp(32px, 2.8vw, 42px);
   line-height: 1.32;
-  font-weight: 700;
-  letter-spacing: -1.5px;
+  font-weight: 680;
+  letter-spacing: -1.4px;
 }
 .quote span {
   font-size: 17px;
-  font-weight: 550;
+  font-weight: 580;
   align-self: flex-end;
   margin-bottom: 6px;
 }
 .quote b {
-  border-radius: 7px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--tone) 10%, transparent);
   font-size: 15px;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 7px;
+  padding: 2px 8px;
   font-weight: 620;
   align-self: flex-end;
   margin-bottom: 5px;
@@ -345,9 +371,12 @@ footer {
   height: 6px;
   background: var(--green);
   border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 10%, transparent);
+  margin-inline: 3px;
 }
 .asof .stale {
   background: #e5a447;
+  box-shadow: none;
 }
 .actions {
   gap: 9px;
@@ -358,8 +387,8 @@ footer {
 }
 .chartbar {
   border-top: 1px solid var(--border);
-  padding-top: 17px;
-  margin-top: 19px;
+  padding-top: 14px;
+  margin-top: 18px;
   flex-wrap: wrap;
 }
 .ranges,
@@ -371,11 +400,11 @@ footer {
 .seg button,
 .subnav button {
   color: var(--sub);
-  padding: 6px 11px;
+  padding: 6px 10px;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  min-height: 32px;
+  min-height: 34px;
 }
 .ranges .active,
 .quick .marked {
@@ -384,20 +413,26 @@ footer {
   font-weight: 630;
 }
 .quick button {
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--sub);
+  font-size: 13px;
   padding: 5px 7px;
 }
 .quick i {
-  height: 12px;
-  width: 12px;
+  height: 13px;
+  width: 13px;
   border: 1px solid var(--muted);
   border-radius: 3px;
-  opacity: 0.75;
+}
+.quick [data-ma='50'] {
+  --series: var(--series-1);
+}
+.quick [data-ma='200'] {
+  --series: var(--series-2);
 }
 .quick .marked i {
-  background: var(--blue);
-  border-color: var(--blue);
+  background: var(--series);
+  border-color: var(--series);
+  box-shadow: inset 0 0 0 2px var(--tint);
 }
 .plot {
   height: 350px;
@@ -413,8 +448,8 @@ footer {
 #chart {
   flex: 1;
   position: relative;
-  margin: 4px -12px -6px -15px;
-  min-height: clamp(330px, 39vh, 445px);
+  margin: 6px -10px 0;
+  min-height: clamp(330px, 38vh, 445px);
 }
 #chart .plot {
   position: absolute;
@@ -422,9 +457,9 @@ footer {
   height: 100%;
 }
 .graphnote {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
-  margin: 0 0 17px;
+  margin: 0 0 16px;
 }
 .metrics {
   display: flex;
@@ -454,13 +489,13 @@ footer {
 }
 .metrics strong {
   font-size: clamp(16px, 1.33vw, 21px);
-  font-weight: 620;
+  font-weight: 640;
   line-height: 1.35;
-  letter-spacing: -0.4px;
+  letter-spacing: -0.35px;
 }
 .focus .metrics {
   margin: 0;
-  padding-top: 19px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
   flex-wrap: nowrap;
 }
@@ -470,13 +505,14 @@ footer {
   padding: 0 4px;
 }
 .focus .metrics > div:first-child {
+  flex-grow: 1.15;
   text-align: left;
 }
 .focus .metrics > div:last-child {
   text-align: right;
 }
 .watch {
-  padding: 21px 13px 13px;
+  padding: 21px 12px 14px;
   display: flex;
   flex-direction: column;
 }
@@ -485,12 +521,12 @@ footer {
   flex-wrap: wrap;
 }
 .watch .heading {
-  margin: 0 10px 12px;
+  margin: 0 10px 10px;
 }
 h2 {
-  font-size: 17px;
+  font-size: 18px;
   gap: 9px;
-  font-weight: 660;
+  font-weight: 670;
   letter-spacing: -0.2px;
 }
 .watchbody {
@@ -502,12 +538,12 @@ h2 {
 .watchrow {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr) minmax(46px, 22%) 77px;
-  gap: 9px;
+  gap: 8px;
   border: 1px solid transparent;
-  border-radius: 11px;
+  border-radius: 10px;
   text-align: left;
   justify-content: stretch;
-  padding: 6px 9px;
+  padding: 6px 10px;
   width: 100%;
 }
 .watchrow:hover {
@@ -515,11 +551,12 @@ h2 {
 }
 .watchrow.chosen {
   background: var(--tint);
-  border-color: color-mix(in srgb, var(--blue) 30%, transparent);
+  border-color: transparent;
+  box-shadow: inset 3px 0 var(--series-0);
 }
 .wt,
 .wq {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 620;
   line-height: 1.6;
 }
@@ -532,7 +569,7 @@ h2 {
 .wq span {
   display: block;
   font-size: 11px;
-  font-weight: 480;
+  font-weight: 600;
   letter-spacing: 0;
 }
 .wq span {
@@ -540,16 +577,17 @@ h2 {
   font-weight: 550;
 }
 .spark {
-  height: 33px;
+  height: 31px;
   width: 100%;
   min-width: 0;
   pointer-events: none;
+  stroke-width: 1.25;
 }
 .watchfoot {
   margin: 12px 8px 0;
   padding-top: 13px;
   border-top: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   justify-content: flex-start;
 }
@@ -558,7 +596,7 @@ h2 {
 }
 .years {
   display: grid;
-  gap: 13px;
+  gap: 12px;
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 .year {
@@ -567,35 +605,46 @@ h2 {
   flex-direction: column;
   align-items: flex-start;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--tone) 14%, var(--border));
-  background: color-mix(in srgb, var(--tone) 4%, var(--panel));
-  padding: 14px 16px 0;
-  border-radius: 12px;
-  gap: 4px;
+  border: 1px solid transparent;
+  padding: 14px 15px 0;
+  border-radius: 10px;
+  gap: 3px;
+}
+.year,
+.heat td {
+  background-color: var(--heat, var(--soft));
+}
+.year small {
+  color: inherit;
+  font-weight: 450;
 }
 .year:hover {
-  border-color: currentColor;
+  border-color: var(--tone, var(--muted));
 }
 .year span {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-weight: 550;
-  color: var(--sub);
+  font-weight: 580;
+  color: var(--text);
+  font-size: 13px;
 }
 .year strong {
-  font-size: 21px;
+  font-size: clamp(19px, 1.55vw, 24px);
   letter-spacing: -0.6px;
-  font-weight: 650;
+  font-weight: 680;
+  color: color-mix(in srgb, var(--tone, var(--text)) 49%, var(--text));
 }
 .year .spark {
-  height: 36px;
+  height: 40px;
   align-self: center;
-  width: calc(100% + 34px);
-  margin-bottom: -2px;
+  width: calc(100% + 32px);
+  margin-bottom: -1px;
+  margin-top: 4px;
 }
 .link {
   font-size: 13px;
+  font-weight: 550;
 }
 .pager {
   gap: 12px;
@@ -605,8 +654,8 @@ h2 {
   color: var(--muted);
 }
 .pager .icon {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
 }
 .scroll {
   overflow: auto;
@@ -621,21 +670,22 @@ table {
   width: 100%;
   white-space: nowrap;
   text-align: right;
-  font-size: 13px;
+  font-size: 14px;
 }
 th,
 td {
-  padding: 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border);
-  font-weight: 500;
+  font-weight: 480;
 }
 th {
   position: sticky;
   top: 0;
   background: var(--soft);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--sub);
   z-index: 2;
+  font-weight: 600;
 }
 th:first-child,
 td:first-child {
@@ -644,6 +694,7 @@ td:first-child {
   left: 0;
   z-index: 1;
   background: var(--panel);
+  font-weight: 560;
 }
 th:first-child {
   background: var(--soft);
@@ -654,8 +705,26 @@ td:first-child {
   white-space: normal;
   min-width: 82px;
 }
-tbody tr:hover td {
-  background-color: var(--soft);
+.members td:nth-child(2) {
+  font-size: 0.92em;
+  color: var(--sub);
+  font-weight: 560;
+}
+.members :is(th, td):is(:nth-child(2), :nth-child(3)) {
+  text-align: left;
+}
+.members td:first-child {
+  overflow-wrap: anywhere;
+}
+table:not(.heat) tbody tr:hover td {
+  background-color: var(--tint);
+}
+.scroll:has(table:not(.heat)) {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+tbody tr:last-child td {
+  border-bottom: 0;
 }
 .heat {
   border-spacing: 4px;
@@ -663,18 +732,30 @@ tbody tr:hover td {
 }
 .heat td,
 .heat th {
-  padding: 9px;
+  padding: 10px 7px;
   border: 0;
   border-radius: 5px;
   text-align: center;
-  min-width: 54px;
+  min-width: 52px;
 }
 .heat td {
   color: var(--text);
-  background: color-mix(in srgb, var(--tone) var(--alpha), var(--panel));
+  font-weight: 540;
+}
+.heat tbody th {
+  top: auto;
+  background: var(--soft);
+  z-index: 1;
+}
+.heat thead th:first-child {
+  z-index: 3;
+}
+.heat tbody tr:hover th,
+.heat td:hover {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
 }
 .heat td:last-child {
-  font-weight: 750;
+  font-weight: 720;
 }
 .legend {
   justify-content: flex-end;
@@ -687,9 +768,14 @@ tbody tr:hover td {
   margin-right: auto;
 }
 .gradient {
-  background: linear-gradient(to right, var(--down), var(--soft), var(--up));
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--down) var(--heat-max), var(--panel)),
+    var(--panel),
+    color-mix(in srgb, var(--up) var(--heat-max), var(--panel))
+  );
   width: 140px;
-  height: 10px;
+  height: 9px;
   border-radius: 5px;
 }
 footer {
@@ -967,6 +1053,7 @@ h3 {
   }
   .watchrow .logo {
     width: 22px;
+    height: 22px;
   }
   .wt {
     font-size: 12px;
@@ -975,7 +1062,7 @@ h3 {
     font-size: 14px;
   }
   .focus .metrics > div > span {
-    font-size: 11px;
+    font-size: 12px;
   }
   .years {
     grid-template-columns: repeat(3, 1fr);
@@ -998,8 +1085,8 @@ h3 {
   .brand {
     font-size: 21px;
   }
-  .brand img {
-    width: 35px;
+  .brand svg {
+    width: 32px;
   }
   .status span {
     display: none;
@@ -1051,6 +1138,10 @@ h3 {
     gap: 3px 6px;
     padding: 5px 8px;
   }
+  .watchrow.chosen {
+    box-shadow: none;
+    border-color: color-mix(in srgb, var(--blue) 32%, transparent);
+  }
   .watchrow small,
   .watchrow .spark {
     display: none;
@@ -1070,6 +1161,7 @@ h3 {
     font-size: 13px;
   }
   .watchrow .logo {
+    width: 21px;
     height: 21px;
   }
   .chartbar {
@@ -1164,7 +1256,7 @@ h3 {
     border: 0;
   }
   .metrics > div > span {
-    font-size: 11px;
+    font-size: 12px;
     margin-bottom: 3px;
   }
   .metrics strong,
@@ -1172,11 +1264,12 @@ h3 {
     font-size: 15px;
   }
   .focus .metrics {
+    grid-template-columns: 1.15fr 1fr 1fr;
     padding-top: 15px;
   }
   #chart {
     min-height: 285px;
-    margin: 3px -9px -10px -14px;
+    margin: 3px -10px -3px;
   }
   .plot {
     height: 285px;
@@ -1213,11 +1306,12 @@ h3 {
     gap: 5px;
   }
   .actions .icon {
-    width: 29px;
-    height: 29px;
+    width: 32px;
+    height: 32px;
   }
   .actions svg {
-    width: 15px;
+    width: 17px;
+    height: 17px;
   }
   .asof {
     font-size: 11px;
@@ -1240,12 +1334,12 @@ h3 {
     min-height: 30px;
   }
   .quick button {
-    font-size: 11px;
-    padding: 3px 7px;
-    min-height: 27px;
+    font-size: 12px;
+    padding: 4px 7px;
+    min-height: 30px;
   }
   .graphnote {
-    font-size: 10px;
+    font-size: 11px;
     gap: 5px;
     flex-wrap: wrap;
     margin-bottom: 12px;
@@ -1265,7 +1359,8 @@ h3 {
     font-size: 11px;
   }
   .year .spark {
-    height: 28px;
+    height: 30px;
+    width: calc(100% + 18px);
   }
   .year span {
     gap: 4px;
@@ -1298,6 +1393,7 @@ h3 {
   .heat td,
   .heat th {
     padding: 7px;
+    min-width: 46px;
   }
   .members td:first-child {
     max-width: 120px;
@@ -1356,13 +1452,10 @@ h3 {
     margin-top: 12px;
   }
   .quote strong {
-    font-size: 27px;
+    font-size: clamp(26px, 7.3vw, 30px);
   }
   .watchrow {
     padding: 4px 7px;
-  }
-  .focus .metrics strong {
-    font-size: 14px;
   }
   .graphnote span:last-child {
     display: none;
@@ -1399,11 +1492,14 @@ h3 {
   .quote strong {
     font-size: 24px;
   }
+  .focus .metrics > div {
+    padding-inline: 2px;
+  }
   .picker small {
     display: none;
   }
   .year strong {
-    font-size: 14px;
+    font-size: clamp(12px, 3.8vw, 14px);
   }
   .metrics strong,
   .focus .metrics strong {

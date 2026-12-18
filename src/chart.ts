@@ -1,5 +1,5 @@
 import * as ec from 'echarts/core'
-import { LineChart, BarChart, TreemapChart, PieChart } from 'echarts/charts'
+import { LineChart, BarChart, TreemapChart } from 'echarts/charts'
 import {
   TooltipComponent,
   LegendComponent,
@@ -8,51 +8,62 @@ import {
   DataZoomComponent,
   MarkLineComponent,
 } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
-import { last, type Series } from './finance.ts'
+import { SVGRenderer } from 'echarts/renderers'
+import { days, last, type Series } from './finance.ts'
 ec.use([
   LineChart,
   BarChart,
   TreemapChart,
-  PieChart,
   TooltipComponent,
   LegendComponent,
   GridComponent,
   MarkPointComponent,
   DataZoomComponent,
   MarkLineComponent,
-  CanvasRenderer,
+  SVGRenderer,
 ])
 export const num = (v: number, n = 2) =>
   Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }) : '—'
 export const percent = (v: number, n = 2) =>
   Number.isFinite(v) ? (v > 0 ? '+' : '') + num(100 * v, n) + '%' : '—'
 export const tone = (v: number) => (v > 0 ? 'up' : v < 0 ? 'down' : '')
-export const palette = [
-  '#3268ff',
-  '#ec9c26',
-  '#8d64ea',
-  '#00a99b',
-  '#ed6887',
-  '#53a7da',
-  '#ad7e5b',
-  '#7b84ba',
-  '#809b3c',
-  '#cc53be',
-  '#678aae',
-  '#686e81',
-]
 export const css = (s: string) =>
   getComputedStyle(document.documentElement)
     .getPropertyValue('--' + s)
     .trim()
+// The first three colours also identify the price, MA50 and MA200.
+export const seriesColor = (i: number) => css('series-' + (i % 12))
+const magnitudes = { day: 0.04, month: 0.08, year: 0.3 }
+
+// Shared by the calendar and the ECharts treemap. Keep text readable even for outliers.
+export function returnScale(period: keyof typeof magnitudes) {
+  const panel = css('panel'),
+    up = css('up'),
+    down = css('down')
+  const limit = parseFloat(css('heat-max')) / 100,
+    neutral = css('soft')
+  return (v: number) => {
+    if (!v) return neutral
+    const strength = 0.05 + (limit - 0.05) * (1 - Math.exp(-Math.abs(v) / magnitudes[period]))
+    return ec.color.lerp(strength, [panel, v > 0 ? up : down])
+  }
+}
 export const esc = (x: unknown) =>
   String(x).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 type Option = ec.EChartsCoreOption
-let jobs: (() => Option)[] = []
+type PlotOptions = (width: number) => Option
+let jobs: PlotOptions[] = []
 let charts: ec.ECharts[] = []
 const observer = new ResizeObserver((items) => {
-  for (const el of items) ec.getInstanceByDom(el.target as HTMLElement)?.resize()
+  for (const { target } of items) {
+    const el = target as HTMLElement
+    const chart = ec.getInstanceByDom(el)
+    if (!chart || !el.clientWidth || !el.clientHeight) continue
+    const widthChanged = chart.getWidth() !== el.clientWidth
+    if (!widthChanged && chart.getHeight() === el.clientHeight) continue
+    chart.resize()
+    if (widthChanged) chart.setOption(jobs[+el.dataset.chart!](el.clientWidth))
+  }
 })
 export function clearCharts() {
   observer.disconnect()
@@ -60,22 +71,18 @@ export function clearCharts() {
   charts = []
   jobs = []
 }
-export function plot(job: () => Option, cls = 'plot') {
+export function plot(job: PlotOptions, cls = 'plot') {
   const id = jobs.push(job) - 1
   return '<div class="' + cls + '" data-chart="' + id + '"></div>'
 }
 export function paint() {
   document.querySelectorAll<HTMLElement>('[data-chart]').forEach((el) => {
-    const c = ec.init(el, undefined, {
-      renderer: 'canvas',
-      devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
-    })
+    const c = ec.init(el, undefined, { renderer: 'svg' })
     charts.push(c)
     c.setOption({
       animation: false,
-      color: palette,
       textStyle: { fontFamily: 'Inter, system-ui, sans-serif', color: css('text') },
-      ...jobs[+el.dataset.chart!](),
+      ...jobs[+el.dataset.chart!](el.clientWidth),
     })
     observer.observe(el)
     if (el.id === 'chart' || el.parentElement?.id === 'chart') {
@@ -94,38 +101,33 @@ export function paint() {
     }
   })
 }
+// Passive miniatures share a viewBox. Keep every close without one chart instance per year.
 export function spark(xs: Series, cls: string) {
-  return plot(() => {
-    const color = css(cls || 'muted')
-    return {
-      grid: { left: 1, right: 1, top: 4, bottom: 1 },
-      xAxis: { type: 'category', show: false, boundaryGap: false },
-      yAxis: { show: false, scale: true },
-      series: [
-        {
-          type: 'line',
-          silent: true,
-          data: xs.map((r) => r[1]),
-          symbol: 'none',
-          lineStyle: { width: 1.55, color },
-          areaStyle: {
-            color: new ec.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: color + '47' },
-              { offset: 1, color: color + '00' },
-            ]),
-          },
-        },
-      ],
-    }
-  }, 'spark')
+  const values = xs.map((r) => r[1])
+  const low = Math.min(...values),
+    span = Math.max(...values) - low
+  const points = values
+    .map((v, i) => {
+      const x = (200 * i) / Math.max(1, values.length - 1)
+      const y = span ? 32 - (28 * (v - low)) / span : 18
+      return x.toFixed(1) + ',' + y.toFixed(1)
+    })
+    .join(' ')
+  return `<svg class="spark ${cls}" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M${points} L200,36 H0 Z" fill="currentColor" fill-opacity=".09"/>
+  <polyline points="${points}" fill="none" stroke="currentColor" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`
 }
+const gridLine = () => ({ color: css('line'), type: [3, 4], width: 1 })
 export function tooltip() {
   return {
     confine: true,
+    transitionDuration: 0,
+    padding: [9, 12],
+    axisPointer: { lineStyle: { color: css('muted'), type: [4, 3] } },
     backgroundColor: css('panel'),
     borderColor: css('border'),
     textStyle: { color: css('text'), fontSize: 12 },
-    extraCssText: 'box-shadow:0 6px 24px #14275614;border-radius:10px',
+    extraCssText: 'box-shadow:0 4px 18px #0d21481a;border-radius:9px;font-variant-numeric:tabular-nums',
   }
 }
 type Line = { label: string; xs: Series; color?: string }
@@ -144,33 +146,34 @@ export function lines(
     return '<div class="empty">该区间的共同报价不足，请调整日期或资产。</div>'
   const dates = items[0].xs.map((r) => r[0])
   const fmt = (p: number) => (opts.pct ? percent(p) : num(p, opts.digits ?? 2))
-  return plot(() => {
-    const small = innerWidth < 640
-    const step = Math.ceil(dates.length / (small ? 4 : 8))
-    const span = +last(dates).slice(0, 4) - +dates[0].slice(0, 4)
+  return plot((width) => {
+    const small = width < 520
+    const span = days(dates[0], last(dates))
+    const segments = Math.max(2, Math.min(9, Math.floor((width - 56) / 94)))
+    const axisText = { color: css('muted'), fontSize: small ? 11 : 12, fontWeight: 450 }
     const showLegend = items.length > 1
     return {
       grid: {
-        left: small ? 8 : 19,
-        right: small ? 7 : 18,
-        top: showLegend ? 50 : 24,
-        bottom: 30,
-        containLabel: true,
-        outerBoundsMode: 'none',
+        left: opts.main ? 12 : 3,
+        right: opts.main ? 10 : 2,
+        top: showLegend ? 46 : 19,
+        bottom: 16,
+        outerBoundsMode: 'same',
       },
       legend: {
         show: showLegend,
         type: 'scroll',
         top: 2,
         left: 8,
-        itemWidth: 17,
+        itemWidth: 20,
         itemHeight: 7,
-        textStyle: { color: css('muted'), fontSize: 11 },
+        textStyle: { color: css('sub'), fontSize: 12 },
+        pageTextStyle: axisText,
+        pageIconColor: css('sub'),
       },
       tooltip: {
         ...tooltip(),
         trigger: 'axis',
-        axisPointer: { type: 'line', lineStyle: { color: css('muted'), type: 'dashed' } },
         valueFormatter: (n: number) => (n == null ? '—' : fmt(n)),
       },
       xAxis: {
@@ -180,29 +183,32 @@ export function lines(
         axisTick: { show: false },
         axisLine: { show: false },
         axisLabel: {
-          color: css('muted'),
-          fontSize: 11,
-          margin: 16,
+          ...axisText,
+          margin: 13,
           hideOverlap: true,
-          interval: step - 1,
-          formatter: (s: string) => (span > 6 ? s.slice(0, 4) : span > 0 ? s.slice(0, 7) : s.slice(5)),
+          alignMinLabel: 'left',
+          interval: Math.ceil((dates.length - 1) / segments) - 1,
+          showMinLabel: true,
+          showMaxLabel: true,
+          formatter: (s: string) => (span > 350 ? s.slice(0, 7) : s.slice(5)),
         },
       },
       yAxis: {
         type: opts.log ? 'log' : 'value',
         scale: !opts.zero,
-        splitNumber: 5,
+        splitNumber: small ? 4 : 5,
         position: 'right',
         axisLabel: {
-          color: css('muted'),
-          fontSize: 11,
-          margin: 10,
-          formatter: (v: number) =>
-            opts.pct
-              ? num(v * 100, Math.abs(v) < 0.1 ? 1 : 0) + '%'
-              : num(v, Math.abs(v) < 10 ? 2 : Math.abs(v) < 100 ? 1 : 0),
+          ...axisText,
+          margin: small ? 8 : 12,
+          formatter: (v: number) => {
+            if (v === 0) return opts.pct ? '0%' : '0'
+            if (opts.pct) return num(v * 100, Math.abs(v) < 0.1 ? 1 : 0) + '%'
+            const precision = Math.abs(v) < 10 ? (opts.digits ?? 2) : Math.abs(v) < 100 ? 1 : 0
+            return num(v, precision)
+          },
         },
-        splitLine: { lineStyle: { color: css('line'), type: 'dashed' } },
+        splitLine: { lineStyle: gridLine() },
       },
       dataZoom: [
         {
@@ -214,7 +220,7 @@ export function lines(
         },
       ],
       series: items.map(({ label, xs, color }, i) => {
-        const c = color || palette[i % palette.length],
+        const c = color || seriesColor(i),
           byDate = xs.length === dates.length ? null : new Map(xs)
         return {
           type: 'line',
@@ -224,15 +230,20 @@ export function lines(
           symbolSize: 6,
           showSymbol: false,
           itemStyle: { color: c },
-          lineStyle: { width: i ? 1.55 : 2.1, color: c },
-          emphasis: { focus: 'series' },
+          lineStyle: {
+            width: i ? (small ? 1.05 : 1.35) : small ? 1.35 : 1.65,
+            color: c,
+            join: 'round',
+            cap: 'round',
+          },
+          emphasis: { focus: 'series', lineStyle: { width: 'inherit' } },
           areaStyle:
             i || (!opts.main && items.length > 1)
               ? undefined
               : {
                   color: new ec.graphic.LinearGradient(0, 0, 0, 1, [
-                    { offset: 0, color: c + '58' },
-                    { offset: 1, color: c + '03' },
+                    { offset: 0, color: c + '3d' },
+                    { offset: 1, color: c + '00' },
                   ]),
                 },
           markPoint:
@@ -243,13 +254,11 @@ export function lines(
                     {
                       coord: [last(dates), last(xs)[1]],
                       symbol: 'circle',
-                      symbolSize: 9,
+                      symbolSize: small ? 8 : 10,
                       itemStyle: {
                         color: c,
                         borderWidth: 2,
                         borderColor: css('panel'),
-                        shadowColor: c + '55',
-                        shadowBlur: 7,
                       },
                     },
                   ],
@@ -281,19 +290,20 @@ export function histogram(values: number[]) {
   values.forEach((v) => bins[Math.min(15, Math.floor((v - min) / width))]++)
   return plot(
     () => ({
-      grid: { left: 48, right: 15, bottom: 38, top: 20 },
+      grid: { left: 2, right: 2, bottom: 12, top: 18, outerBoundsMode: 'same' },
       tooltip: { ...tooltip(), trigger: 'axis' },
       xAxis: {
         type: 'category',
         data: bins.map((_, i) => percent(min + i * width, 1) + ' ～ ' + percent(min + (i + 1) * width, 1)),
-        axisLabel: { formatter: (s: string) => s.split(' ')[0], color: css('muted') },
+        axisLabel: { formatter: (s: string) => s.split(' ')[0], color: css('muted'), hideOverlap: true },
+        axisLine: { lineStyle: { color: css('line') } },
         axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
         minInterval: 1,
         axisLabel: { color: css('muted') },
-        splitLine: { lineStyle: { color: css('line') } },
+        splitLine: { lineStyle: gridLine() },
       },
       series: [
         {

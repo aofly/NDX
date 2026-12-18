@@ -12,7 +12,19 @@ import {
   events,
   convert,
 } from './data.ts'
-import { css, esc, lines, num, percent, plot, histogram, tooltip, palette, tone } from './chart.ts'
+import {
+  css,
+  esc,
+  lines,
+  num,
+  percent,
+  plot,
+  histogram,
+  tooltip,
+  seriesColor,
+  returnScale,
+  tone,
+} from './chart.ts'
 import {
   align,
   range,
@@ -137,6 +149,7 @@ export function composition(k: Key) {
   const weights = rows.filter((r) => r[3] !== null)
   const sum = (xs: Member[]) => xs.reduce((a, r) => a + weight(r), 0)
   const sectorRows = [...sectors].sort((a, b) => b[1] - a[1])
+  const dailyColor = returnScale('day')
   const tm = plot(
     () => ({
       tooltip: { ...tooltip(), formatter: (p: any) => esc(p.data?.labelText || p.name) },
@@ -154,9 +167,18 @@ export function composition(k: Key) {
           itemStyle: { gapWidth: 2, borderWidth: 0, borderColor: css('panel') },
           label: {
             show: true,
-            formatter: (p: any) => p.name + '\n' + percent(p.data.change / 100),
-            fontWeight: 600,
-            lineHeight: 18,
+            color: css('text'),
+            overflow: 'truncate',
+            padding: 2,
+            // Fixed-width rich text tokens disappear as a unit if a tile cannot fit them.
+            rich: {
+              ticker: { width: 42, fontWeight: 650 },
+              name: { width: 72, fontWeight: 650 },
+              move: { width: 56, fontWeight: 500 },
+            },
+            formatter: (p: any) =>
+              `{${us && p.name.length <= 4 ? 'ticker' : 'name'}|${p.name}}\n{move|${percent(p.data.change / 100)}}`,
+            lineHeight: 17,
           },
           data: (s.view === 'weight' ? weights : rows).map((r) => ({
             name: us ? r[0] : r[1],
@@ -171,9 +193,7 @@ export function composition(k: Key) {
               ' · 权重 ' +
               (r[3] === null ? '—' : num(r[3], 3) + '%'),
             itemStyle: {
-              color:
-                css(tone(r[5]) || 'muted') +
-                Math.min(255, 133 + Math.round(Math.abs(r[5]) * 28)).toString(16),
+              color: dailyColor(r[5] / 100),
             },
           })),
         },
@@ -192,7 +212,7 @@ export function composition(k: Key) {
         inverse: true,
         axisTick: { show: false },
         axisLine: { show: false },
-        axisLabel: { color: css('text'), fontSize: 11 },
+        axisLabel: { color: css('text'), fontSize: 12 },
       },
       series: [
         {
@@ -200,13 +220,13 @@ export function composition(k: Key) {
           barMaxWidth: 13,
           data: sectorRows.map((x, i) => ({
             value: x[1],
-            itemStyle: { color: palette[i % palette.length], borderRadius: 3 },
+            itemStyle: { color: seriesColor(i), borderRadius: 3 },
           })),
           label: {
             show: true,
             position: 'right',
             color: css('muted'),
-            fontSize: 11,
+            fontSize: 12,
             formatter: (p: any) => num(p.value, 1) + '%',
           },
         },
@@ -550,7 +570,7 @@ export function comparison(period: number, custom: string[] | undefined, dividen
             const v = correlation(r, y)
             return (
               '<span class="cor" style="background:color-mix(in srgb,' +
-              (v < 0 ? '#d79423' : '#3871fc') +
+              (v < 0 ? 'var(--series-1)' : 'var(--series-0)') +
               ' ' +
               Math.round(38 * Math.abs(v)) +
               '%,transparent)">' +

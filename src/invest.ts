@@ -15,7 +15,7 @@ import {
   annual,
 } from './finance.ts'
 import { icon, metrics, section, note, options, table, warn, delta, logo, tabs } from './ui.ts'
-import { lines, num, percent, tone } from './chart.ts'
+import { seriesColor, lines, num, percent, tone } from './chart.ts'
 import { spread, yearButtons, state } from './research.ts'
 export const plan = {
   amount: 1000,
@@ -134,7 +134,7 @@ export function backtest(period: number, dates: string[] | undefined, dividend: 
     ]) +
       lines([
         { label: '账户价值', xs: adjusted },
-        { label: '累计本金', xs: costs, color: '#ec9c26' },
+        { label: '累计本金', xs: costs, color: seriesColor(1) },
       ]) +
       note(
         title +

@@ -1,5 +1,5 @@
 import { last, days, deflate, range, moving, ratio, stats, type Series } from './finance.ts'
-import { lines, num, percent, tone, clearCharts, paint } from './chart.ts'
+import { seriesColor, lines, num, percent, tone, clearCharts, paint } from './chart.ts'
 import {
   assets,
   keys,
@@ -80,7 +80,7 @@ function header() {
   const dark = appearance.theme === 'dark'
   const red = appearance.marketColors === 'red-up'
   $('header').innerHTML =
-    `<div class="bar"><button class="brand" data-go="0"><img src="${$<HTMLLinkElement>('link[rel=icon]').href}" alt=""><strong>远观</strong></button><span class="slogan">先认知，后投资。</span>
+    `<div class="bar"><button class="brand" data-go="0">${$('#brand-mark').innerHTML}<strong>远观</strong></button><span class="slogan">先认知，后投资。</span>
  <nav>${pages.map((name, i) => `<button data-go="${i}" ${page === i ? 'aria-current="page"' : ''}>${icon(navIcons[i])}${name}</button>`).join('')}</nav>
  <div class="tools"><button class="status" data-do="sources" aria-label="数据说明">${icon('Database', 16)}<span>数据说明</span></button><em></em>${button('marketColors', red ? '红涨绿跌，切换为绿涨红跌' : '绿涨红跌，切换为红涨绿跌', 'marketColors')}${button('theme', dark ? '浅色主题' : '深色主题', dark ? 'Sun' : 'Moon')}</div></div>`
 }
@@ -102,7 +102,7 @@ function home() {
     .map((n) => ({
       label: 'MA' + n,
       xs: moving(full, n).filter((r) => r[0] >= selected[0][0] && r[0] <= last(selected)[0]),
-      color: n === 50 ? '#eea433' : '#9565ee',
+      color: seriesColor(n === 50 ? 1 : 2),
     }))
   const m = stats(selected)
   const toolbar = `<div class="chartbar">${ranges()}<div class="quick">${[50, 200].map((n) => `<button data-ma="${n}" class="${ma.has(n) ? 'marked' : ''}"><i></i>MA${n}</button>`).join('')}<button data-do="log" class="${log ? 'marked' : ''}">对数</button>${button('events', showEvents ? '隐藏市场事件' : '标注市场事件', 'History')}</div></div>`

@@ -28,6 +28,7 @@ try {
     ])
     assert.equal(w, width, 'overflow on ' + label + ' at ' + width + 'px, actual ' + w)
     assert.ok(!invalid, 'invalid values on ' + label)
+    assert.equal(await p.locator('.plot:not(:has(svg)), canvas').count(), 0, 'non-vector chart on ' + label)
     assert.deepEqual(errors, [])
   }
   const style = (sel, name = 'color') =>
@@ -35,24 +36,77 @@ try {
       .locator(sel)
       .first()
       .evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), name)
-  await p.goto(process.env.TEST_SITE_URL || 'http://127.0.0.1:' + server.address().port)
+  const url = process.env.TEST_SITE_URL || 'http://127.0.0.1:' + server.address().port
+  await p.goto(url)
   assert.match(await p.title(), /远观/)
+  const snapshot = JSON.parse(readFileSync('data/prices.json'))
   const version = JSON.parse(readFileSync('package.json')).version
   assert.equal(await p.getAttribute('meta[name=version]', 'content'), version)
   assert.equal(await p.locator('.watchrow').count(), 9)
-  await p.waitForSelector('#chart canvas')
+  await p.waitForSelector('#chart svg')
+  const favicon = await p.getAttribute('link[rel=icon]', 'href')
+  assert.equal(favicon, 'data:image/svg+xml;base64,' + readFileSync('src/logo.svg').toString('base64'))
+  assert.ok(await p.locator('.brand svg').isVisible())
+  const verifyCalendar = async () => {
+    const rows = await p.evaluate(() =>
+      Array.from(document.querySelectorAll('.year'), (card, i) => ({
+        fill: getComputedStyle(card).backgroundColor,
+        cell: getComputedStyle(document.querySelectorAll('.heat tbody tr')[i].lastElementChild)
+          .backgroundColor,
+        value: parseFloat(card.querySelector('strong').textContent),
+      })),
+    )
+    for (const row of rows) assert.equal(row.fill, row.cell)
+    // These two positive years must differ in strength in each colour mode.
+    const gains = rows.filter((r) => r.value > 0).sort((a, b) => a.value - b.value)
+    assert.ok(gains.length > 1)
+    const panel = await style('.focus', 'background-color')
+    const rgb = (c) => c.match(/\d+/g).map(Number)
+    const contrast = (c) => Math.hypot(...rgb(c).map((v, i) => v - rgb(panel)[i]))
+    assert.ok(contrast(gains.at(-1).fill) > contrast(gains[0].fill))
+  }
+  await verifyCalendar()
   const heat = await style('.heat td.up', 'background-color')
   const m = await p.innerText('.metrics')
   await click('[data-do=marketColors]')
   assert.notEqual(await style('.heat td.up', 'background-color'), heat)
   assert.equal(await p.innerText('.metrics'), m)
+  await verifyCalendar()
   await click('[data-do=theme]')
   await p.reload()
   assert.equal(await style('.year.up'), 'rgb(52, 215, 172)')
   assert.equal(await style('.year.down'), 'rgb(255, 116, 132)')
+  await verifyCalendar()
   await click('[data-do=theme]')
   await click('[data-do=marketColors]')
   assert.equal(await style('.heat td.up', 'background-color'), heat)
+  for (const [width, deviceScaleFactor] of [
+    [1280, 2],
+    [390, 3],
+  ]) {
+    const screen = await browser.newPage({
+      viewport: { width, height: 844 },
+      deviceScaleFactor,
+      isMobile: width < 500,
+      hasTouch: width < 500,
+    })
+    screen.on('pageerror', (e) => errors.push(e))
+    await screen.goto(url)
+    await screen.locator('[data-period="36"]').click()
+    await screen.waitForSelector('#chart svg')
+    assert.equal(await screen.evaluate(() => devicePixelRatio), deviceScaleFactor)
+    assert.equal(await screen.locator('canvas').count(), 0)
+    assert.ok(
+      await screen
+        .locator('#chart svg path')
+        .evaluateAll((paths) => paths.some((path) => path.getTotalLength() > 500)),
+    )
+    assert.equal(await screen.locator('.year svg polyline[vector-effect="non-scaling-stroke"]').count(), 6)
+    await screen.locator('[data-asset=SPX]').click()
+    await screen.locator('[data-period="0"]').click()
+    assert.equal(+(await screen.getAttribute('#chart', 'data-len')), snapshot.prices.SPX.length)
+    await screen.close()
+  }
   await p.context().setOffline(true)
   for (const a of ['log', 'events', 'expand', 'expand', 'log', 'dates']) await click('[data-do=' + a + ']')
   await p.fill('[name=a]', '2021-12-31')
@@ -66,7 +120,6 @@ try {
   const csv = readFileSync(await (await download).path(), 'utf8')
   assert.ok(csv.includes('2021-12-31,16320.08,16102.1192,14835.2164'))
   await click('[data-do=sources]')
-  const snapshot = JSON.parse(readFileSync('data/prices.json'))
   assert.equal(await p.getAttribute('dialog time', 'datetime'), snapshot.updatedAt)
   for (const xs of Object.values(snapshot.prices))
     assert.ok((await p.innerText('dialog')).includes(xs.at(-1)[0]))
@@ -147,7 +200,7 @@ try {
     }
   }
   console.log(
-    'Nine assets, six index lists, calculations, preferences, CSV, offline interactions and six screen sizes passed.',
+    'Nine assets, six index lists, calculations, preferences, CSV, offline interactions, six screen sizes, calendar shades and 2x/3x SVG checks passed.',
   )
 } finally {
   await browser.close()
