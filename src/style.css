@@ -677,6 +677,8 @@ td:first-child {
   padding: 11px 3px;
 }
 footer {
+  flex-wrap: wrap;
+  gap: 12px;
   font-size: 12px;
   color: var(--muted);
   padding: 24px 0 34px;
@@ -1080,10 +1082,7 @@ body.expanded {
   .windows button {
     padding-inline: 9px;
   }
-  footer {
-    gap: 12px;
-    flex-wrap: wrap;
-  }
+
   #dates {
     grid-template-columns: 1fr;
   }

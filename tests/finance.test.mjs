@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import prices from '../data/prices.json' with { type: 'json' }
+import snapshot from '../data/prices.json' with { type: 'json' }
 import {
   align,
   annual,
@@ -15,6 +15,7 @@ import {
   stats,
   xirr,
 } from '../src/finance.ts'
+const { prices } = snapshot
 const near = (a, b, tolerance = 1e-9) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`)
 
 test('四份快照都按日期严格递增，报价为有限正数', () => {

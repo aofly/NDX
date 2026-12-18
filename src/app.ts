@@ -35,6 +35,14 @@ import {
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const main = $('main'),
   modal = $<HTMLDialogElement>('dialog')
+const updatedAt = $('#data').dataset.updated!
+const updateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  hour12: false,
+}).format(new Date(updatedAt))
+const timestamp = `<time datetime="${updatedAt}">数据更新于 ${updateTime}（北京时间）</time>`
 const pages = ['市场概览', '收益日历', '回撤分析', '滚动收益', '资产对比', '定投回测']
 const ranges: [number, string][] = [
   [1, '1月'],
@@ -307,7 +315,7 @@ function render() {
   ][page]()
   main.innerHTML = `<div class="overview"><h1>${page === 0 ? '市场概览' : pages[page]}</h1>${hint}</div>${summary}${body}`
   $('footer').innerHTML =
-    `<span>长线视界 · 历史表现不代表未来收益</span><button data-do="sources">${icon('Info', 15)} 数据来源与计算口径</button>`
+    `<span>长线视界 · 历史表现不代表未来收益</span>${timestamp}<button data-do="sources">${icon('Info', 15)} 数据来源与计算口径</button>`
   if (chart) observer.observe($('#chart'))
 }
 const observer = new ResizeObserver((entries) => {
@@ -337,12 +345,13 @@ function sources() {
       link('https://www.gold.org/goldhub/data/gold-prices', '世界黄金协会') +
       ' · 伦敦黄金 PM 基准价，美元/金衡盎司，含早期伦敦定盘价。',
     CNY:
-      fred('DEXCHUS') + ' · 美联储 H.10，纽约午间每美元可兑换的人民币，周度发布日值。早期存在汇率制度变化。',
+      fred('DEXCHUS') +
+      ' · 美联储 H.10，美国联邦储备委员会，纽约午间每美元可兑换的人民币，周度发布日值。早期存在汇率制度变化。',
   }
   dialog(
     '数据来源与计算口径',
-    `<div class="info"><p>展示静态快照，非实时行情。各资产独立更新，日期以数据源的观测日为准。卡片展示最近两个报价日的涨跌和近 60 个报价日的走势。</p>
-    ${keys.map((k) => `<h3>${titles[k]} · ${symbols[k]}</h3><small>${prices[k][0][0]} 至 ${last(prices[k])[0]} · ${num(prices[k].length, 0)} 条</small><p>${info[k]}</p>`).join('')}
+    `<div class="info"><p>${timestamp}。此时间记录整份快照上次发生变化的时刻。各资产的最新行情日期以数据源的观测日为准，非实时行情。卡片展示最近两个报价日的涨跌和近 60 个报价日的走势。</p>
+    ${keys.map((k) => `<h3>${titles[k]} · ${symbols[k]}</h3><small>最新行情 ${last(prices[k])[0]} · 始于 ${prices[k][0][0]} · ${num(prices[k].length, 0)} 条</small><p>${info[k]}</p>`).join('')}
     <h3>收益与风险</h3><p>指数为价格指数，不含股息再投资。区间收益 = 期末价格 ÷ 期初价格 − 1。年化收益按实际天数折算复合增长率，每年 365.2425 天，少于 365 天显示 —。年化波动率为日简单收益样本标准差 × √252。</p>
     <p>快捷区间向前取最近报价，自选日期取范围内首末报价。最大回撤为区间内相对前期最高价的最大跌幅。MA50 与 MA200 按最近 50 或 200 个观测值计算简单平均。</p>
     <p>收益日历按相邻年末或月末报价计算，不受图表所选区间影响。未结束的年、月截至最新观测日，首个缺少上期基准的周期留空。图片与指标均来自同一份日线快照。</p>

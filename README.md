@@ -18,34 +18,34 @@ npm run dev
 - 收益日历按自然年和月展示。点击年度卡片回到对应年份的日线，起点包含上年最后一个报价日。
 - 回撤分析给出相互独立的回撤事件、谷底与修复日。滚动收益按 1、3、5、10、15、20 年持有期比较。
 - 资产对比使用共同报价日。定投支持人民币或美元、买入日期和费率。持有美元的汇率回测仅接收人民币投入。
-- 默认深色，主题偏好保存在本地。页面的「数据说明」提供逐项覆盖范围、观测数与来源链接。
+- 默认深色和红涨绿跌，主题和配色偏好保存在本地。页脚显示快照更新时间。「数据说明」展示逐项最新行情日期、覆盖范围、观测数与来源链接。
 
-## 部署
+## 部署与自动更新
 
-| 平台 | 设置 |
-| --- | --- |
-| Cloudflare Pages | 连接 Git 仓库，选择生产分支，框架选 None，构建命令 `npm run build`，输出目录 `dist`，环境变量 `NODE_VERSION=24` |
-| Vercel | 导入 Git 仓库，选择 Other 和 Node.js 24，仓库内 `vercel.json` 指定了构建命令及输出目录 |
-| 任意静态服务器 | 上传 `dist` 的内容，更新后重新上传。HTML 建议使用重新验证缓存，避免长期缓存旧快照 |
+**先核实数据许可。** 当前 HTML 包含全部历史序列，可下载 CSV。静态页面的访问者可以直接取得这些数据。仓库私有不会自动使 Vercel 生产域名私有。启用前请查看下文的授权清单，若仅限自用且相应条款允许，使用本地构建即可。
 
-保持开发依赖安装开启。只发布构建结果。免费额度适合小流量个人研究，实际费用受构建频率、流量、账户及数据授权条件影响。无自定义域名时可使用平台子域名。
+### Vercel Hobby 一次性配置
 
-### 定时任务
+1. 在个人 Hobby 团队创建独立的 Other 静态项目，不连接 Git 自动部署。可用官方 CLI 的 `vercel project add` 创建空项目。确认生产域名保护范围与授权匹配。记录团队 ID、项目 ID，并创建仅限该团队的访问令牌。
+2. 把代码合入私有仓库默认分支（当前为 `main`）。启用 Actions 和 Issues，检查规则允许工作流写入 `data/prices.json`、创建与评论 Issue。若规则禁止直接提交，先按仓库治理方式调整流程。订阅仓库 Issues，并在 GitHub 通知设置中打开 Actions 失败邮件。
+3. 在 GitHub **Settings → Secrets and variables → Actions → Secrets** 中添加 `VERCEL_TOKEN`、`VERCEL_ORG_ID`（团队 ID）和 `VERCEL_PROJECT_ID`。不得写入前端、日志、配置文件或提交历史。
+4. 保持 `MARKET_DATA_ENABLED` 未设置，手动运行 **Actions → Refresh market data → Run workflow**。此时仅测试、构建已有快照。确认自动获取、存储、托管和分发权限后，在 **Variables** 中设 `MARKET_DATA_ENABLED=true`，再次手动运行。启用后的手动运行会实际部署到生产环境，即使行情无变化。
+5. 在运行日志中确认四份数据的末日和发布结果，核对 Vercel 生产域名页脚时间及「数据说明」的日期。下一交易日检查定时运行、数据提交和新部署。正式运行后修改前端代码，也应手动执行工作流以立即更新。删除变量或设为 `false` 可暂停后续定时更新，不会撤销已发布站点。
 
-将 `.github/workflows/refresh.yml` 放入 GitHub 默认分支，启用 Actions，允许工作流以 `contents: write` 提交价格文件。若分支保护禁止机器人直接提交，请通过符合仓库规则的合并流程更新。将托管平台的生产分支指向同一分支，开启 Git 推送自动构建。无需在网页中配置密钥。
+[私有仓库与 Hobby 提交作者限制](https://vercel.com/docs/git#using-hobby-teams) 可能拦截机器人触发的 Git 部署。这里在同一工作流中使用 [Vercel CLI](https://vercel.com/docs/cli/global-options) 和 [Build Output API](https://vercel.com/docs/build-output-api) 直接部署校验过的页面，避免依赖第二个 push 事件。仓库的 `vercel.json` 保留独立源码构建支持。不要同时启用第二条自动发布链路。
 
-1. 周二至周六 04:37 UTC（北京时间 12:37）尝试更新截至前一个 UTC 日的观测，实际时间取决于 GitHub 排队和上游发布。可在 Actions 中手动执行 **Refresh market data**。
-2. 更新器读取快照并合并 FRED 覆盖期和黄金最近年份。检查长度、陈旧度、交易间隔、历史修订、非正值和异常涨跌。1994 年初人民币汇率并轨为已知例外。全部通过后原子替换本地文件。
-3. 测试和构建通过且价格文件确实变化时才提交。失败不会推送快照。Git 托管集成收到推送后重新部署。首次接入应检查 Actions 日志、托管平台构建记录及网页数据日期。
-4. 若某个接口变更、授权受限或限流，检查失败日志和源站。不要直接关闭校验。未部署新数据时，旧网页仍可运行。很久没有活动的公开仓库可能被 GitHub 暂停定时任务。
+### 运行、失败与恢复
 
-仅上传一次静态文件不会自行联网更新。可在本地依次执行以下命令。
+- 周二至周六 04:37 UTC（北京时间 12:37）读取前一个 UTC 日及以前的日值，执行时间可能因 [Actions 排队](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) 或数据发布延迟而变化。汇率日值通常按周发布。
+- 网络和临时服务错误最多请求 4 次，退避 2、8、30 秒，遇到较长限流则停止。拒绝重复、乱序、周末、非正、非有限值和错误日期。检查原始响应长度与时效、历史重叠和新增交易间隔。指数共同覆盖区间的交易日须一致，标普初始归档可比 FRED 多一个尾部观测。
+- 纳指、标普、黄金、汇率允许的最大观测年龄分别为 7、7、9、16 天。新增单日变动超过 20%、16%、15%、5% 时分别拦截。历史末日之前 7 天以外的修订禁止自动覆盖，窗口内单日修订超过 0.5% 或修订超过 5 条也须人工复核。阈值可能拦住真实极端行情，不能排除所有小幅错报。
+- 四项全部通过才原子替换单个 JSON。无变化时保留更新时间并跳过常规定时提交和部署。测试与构建通过后才提交，普通推送遇到冲突即中止。部署失败等 20 秒重试一次。失败时创建一个 GitHub Issue，后续失败在同一条中评论。取消、平台停调、权限失效或整个任务超时可能无法发出 Issue，需同时关注 Actions 自带通知。
+- 若推送成功而部署失败，仓库可能比线上更新。修复后手动重跑，确认生产站点后关闭 Issue。若上游误报，先暂停任务，在修复分支从已核实的 Git 版本恢复 `data/prices.json`，复核原始数据并执行 `npm test` 和 `npm run build`。需要紧急恢复网站时可在 Vercel 回滚至已核实部署。新版本快照含时间字段，恢复旧格式数据需要同步迁移元数据。
 
-```sh
-npm run update
-npm test
-npm run build
-```
+### 费用与替代托管
+
+- [Vercel Hobby 条款](https://vercel.com/legal/terms#hobby-plan) 限个人或非商业用途。[Hobby 额度](https://vercel.com/docs/plans/hobby) 包括每月 100 GB 快速数据传输和 100 万 CDN 请求，[每日 100 次部署](https://vercel.com/docs/limits)。当前页面约 1.46 MB，gzip 约 378 KB。站点无函数、数据库或付费插件，正常每月约 22 次定时任务，每次最长 15 分钟。请检查团队和 [GitHub 账户共享额度](https://docs.github.com/en/billing/concepts/product-billing/github-actions)，私人仓库 Actions 超额支出可设置为零。数据许可、流量、令牌续期和接口维护仍有成本风险。
+- Cloudflare Pages 可用 Node.js 24、构建命令 `npm run build` 和输出目录 `dist`。改用该平台时应移除工作流中的 Vercel 部署步骤并单独配置发布。单独上传 `dist/index.html` 不会自动联网更新。
 
 ## 数据来源和边界
 
@@ -58,9 +58,18 @@ npm run build
 
 首次快照对比了两个指数与 FRED 的相同日期报价。NDX 重合 10,319 天、SPX 重合 2,512 天。两源历史值有差异，重合日采用 FRED。NDX 剔除 1998-07-03、2001-01-01、2019-04-19 休市记录。未对缺失的指数行情做插值。金价与汇率沿用提供方观测日期，原始系列可能含沿用前值的报价。
 
-日常更新保留已有历史，避免依赖 Yahoo 的非稳定接口。仅在缺少快照时调用历史归档接口，限流或返回格式变化会导致全量重建失败。需要重建时建议在独立副本中操作并比较历史差异。数据源可能修订历史，当前快照不等于过去某时刻可获得的数据版本。
+### 授权和稳定性核查（2026-12-18）
 
-**使用范围**　此项目供个人研究。免费访问不代表获得了存储、公开展示或再分发的权利。公开仓库、上线网站或用于商业服务前，请核实 Nasdaq、S&P DJI、ICE / LBMA、世界黄金协会、Yahoo 和 FRED 等适用条款，必要时取得许可或换用已授权的数据源。静态站点访客可以读取内嵌的完整价格文件。历史表现不代表未来收益。
+| 来源 | 审核结论 |
+| --- | --- |
+| [FRED 服务条款](https://fred.stlouisfed.org/legal/) | 公开下载不自动授予第三方数据使用权。图表 CSV 不提供本项目的可用性保证。核实自动访问方式、限额与引用要求，避免高频提取。 |
+| [NASDAQ100](https://fred.stlouisfed.org/series/NASDAQ100) | FRED 标注需事先批准。公开展示、导出及历史数据分发须确认 Nasdaq 授权。 |
+| [SP500](https://fred.stlouisfed.org/series/SP500) | FRED 仅保留约十年日线。S&P DJI 明确要求复制前取得书面许可，页面列出 index_services@spdji.com。 |
+| [Yahoo 历史补录](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) | 自动采集需要事先明确许可，归档接口也有被限流的风险。更新器已移除自动回源和全量重抓，原有历史版本仍需核实权利，删除本地快照无法自动重建。 |
+| [世界黄金协会条款](https://www.gold.org/terms-and-conditions) 与 [LBMA](https://www.lbma.org.uk/prices-and-data/lbma-precious-metal-prices) | 协会仅明确允许个人非商业保存、展示和打印，限制抓取和再分发。伦敦基准数据可能还需 IBA 许可。图表接口有抽样和版本变化风险，未取得适用许可前请勿启用自动提取或发布。 |
+| [DEXCHUS](https://fred.stlouisfed.org/series/DEXCHUS) | FRED 标为公共领域并请求引用。保留美联储理事会、FRED、序列名和链接。注意周度发布时滞及独立的渠道使用条款。 |
+
+本次核查未取得任何额外授权。要公开运行须取得覆盖自动获取、存储、展示、嵌入完整日线与 CSV 下载的许可，或改用允许这些用途的来源并重新核对口径。关闭 CSV 按钮仍会分发 HTML 内嵌的原始数据。历史表现不代表未来收益。
 
 ## 指标约定
 
@@ -75,7 +84,7 @@ npm run build
 
 | 文件 | 职责 |
 | --- | --- |
-| `data/prices.json` | 每个资产对应递增的日期与数值二元组，一行一条便于审查 |
+| `data/prices.json` | updatedAt 为 UTC 快照时间，prices 按资产保存日期和价格，初始时间采用原快照首次 Git 入库时间 |
 | `scripts/update.py` | 数据获取、合并、异常检测和落盘，使用 Python 标准库 |
 | `src/finance.ts` | 日期、收益、回撤、汇率换算与现金流纯函数 |
 | `src/chart.ts` | SVG 坐标、图形、鼠标和触摸交互 |
