@@ -181,7 +181,7 @@ def merge(key, previous, fresh, *, board=False):
     return dict(ordered)
 
 
-def main(*, fx_only=False, skip_fx=False):
+def main(*, fx_only=False, skip_fx=False, only=None):
     snapshot = json.loads(SNAP.read_text())
     old = snapshot['prices']
     if set(old) != set(FEEDS):
@@ -190,7 +190,7 @@ def main(*, fx_only=False, skip_fx=False):
     for key, (code, *_) in FEEDS.items():
         print(f'Checking {key}', flush=True)
         previous = series(old[key])
-        if (fx_only and key != 'CNY') or (skip_fx and key == 'CNY'):
+        if (only and key not in only) or (fx_only and key != 'CNY') or (skip_fx and key == 'CNY'):
             data[key] = previous
             continue
         if fx_only:
@@ -221,6 +221,12 @@ def main(*, fx_only=False, skip_fx=False):
     if not changed:
         stamp = snapshot['updatedAt']
     verified = (',"h10Through":"' + h10 + '"') if h10 else ''
+    times = snapshot.get("collected", {})
+    for key, rows in data.items():
+        if rows != dict(old[key]):
+            times["prices." + key] = stamp
+    if times:
+        verified += ',"collected":' + json.dumps(times, separators=(',', ':'))
     with NamedTemporaryFile('w', dir=SNAP.parent, suffix='.tmp', delete=False) as tmp:
         tmp.write('{"updatedAt":"' + stamp + '"' + verified + ',"prices":{\n')
         for index, (key, rows) in enumerate(data.items()):

@@ -2,10 +2,12 @@ name: Refresh market data
 on:
   push:
     branches: [main]
-    paths: [package.json, 'scripts/**', .github/workflows/refresh.yml]
+    paths: ['src/**', 'tests/**', 'package*.json', 'scripts/**', .github/workflows/refresh.yml]
   schedule:
     - cron: '37 10 * * 1-5' # China daily history after the close
     - cron: '37 6 * * 2-6' # US / London daily history after the latest session
+    - cron: '17 17 * * 1-5' # ECB cross after European publication
+    - cron: '43 10 8 * *' # monthly factsheets
     - cron: '19 1 * * 3' # H.10 weekly release, including Monday US holidays
     - cron: '23 11 * * 5' # Index constituent snapshots
     - cron: '29 20 17 * *' # US CPI and Shiller monthly
@@ -16,7 +18,7 @@ on:
         description: Validate stored snapshots or check a published feed
         type: choice
         default: check
-        options: [check, fx, us-cpi, daily, research, silver, returns, cn-cpi, cape, cn, us]
+        options: [check, ecb, valuation, factsheet, fx, us-cpi, daily, research, silver, returns, cn-cpi, cape, cn, us]
 
 permissions:
   contents: write
@@ -31,6 +33,7 @@ jobs:
       (github.event_name != 'schedule' ||
        (vars.MARKET_DATA_ENABLED != 'false' &&
        (vars.MARKET_DATA_ENABLED == 'true' ||
+       github.event.schedule == '17 17 * * 1-5' ||
        github.event.schedule == '19 1 * * 3' ||
        github.event.schedule == '29 20 17 * *')))
     timeout-minutes: 20
@@ -47,10 +50,12 @@ jobs:
         shell: bash
         run: |
           case "$TRIGGER:$SCHEDULE" in
-            push:) feeds='fx us-cpi' ;;
+            push:) feeds='check' ;;
             workflow_dispatch:) feeds="$REQUESTED" ;;
-            'schedule:37 10 * * 1-5') feeds='research' ;;
+            'schedule:37 10 * * 1-5') feeds='research valuation' ;;
             'schedule:37 6 * * 2-6') feeds='daily returns silver' ;;
+            'schedule:17 17 * * 1-5') feeds='ecb' ;;
+            'schedule:43 10 8 * *') feeds='factsheet' ;;
             'schedule:19 1 * * 3') feeds='fx' ;;
             'schedule:23 11 * * 5') feeds='cn us' ;;
             'schedule:29 20 17 * *') feeds='us-cpi cape' ;;
@@ -61,7 +66,9 @@ jobs:
           for feed in $feeds; do
             case "$feed" in
               check) continue ;;
-              fx|us-cpi) [[ "$ENABLED" != false ]] || continue ;;
+              ecb|fx|us-cpi) [[ "$ENABLED" != false ]] || continue ;;
+              valuation|factsheet)
+                [[ "$ENABLED" == true && ",$AUTHORIZED," == *,cn,* ]] || continue ;;
               daily|research|silver|returns|cn-cpi|cape|cn|us)
                 if [[ "$ENABLED" != true || ",$AUTHORIZED," != *",$feed,"* ]]; then
                   echo "::notice::Skipping $feed because its publication scope is disabled."
@@ -69,7 +76,11 @@ jobs:
                 fi ;;
               *) exit 1 ;;
             esac
-            selected+=("$feed")
+            if [[ "$feed" == daily ]]; then
+              selected+=(indices gold)
+            else
+              selected+=("$feed")
+            fi
           done
           echo "feeds=${selected[*]}" >> "$GITHUB_OUTPUT"
 
@@ -87,7 +98,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Prepare constituent readers
-        if: contains(format(' {0} ', steps.scope.outputs.feeds), ' cn ') || contains(format(' {0} ', steps.scope.outputs.feeds), ' us ')
+        if: contains(format(' {0} ', steps.scope.outputs.feeds), ' cn ') || contains(format(' {0} ', steps.scope.outputs.feeds), ' us ') || contains(format(' {0} ', steps.scope.outputs.feeds), ' valuation ') || contains(format(' {0} ', steps.scope.outputs.feeds), ' factsheet ')
         run: |
           python -m pip install -r scripts/requirements.txt
           if ! command -v pdftotext; then
@@ -103,11 +114,14 @@ jobs:
           for feed in $FEEDS; do
             echo "::group::$feed"
             case "$feed" in
-              fx|daily) snapshot=data/prices.json ;;
-              cn|us) snapshot=data/members.json ;;
+              ecb) snapshot=data/ecb.json ;;
+              fx|indices|gold) snapshot=data/prices.json ;;
+              cn|us|valuation|factsheet) snapshot=data/members.json ;;
               *) snapshot=data/research.json ;;
             esac
-            if python -m scripts.market "$feed"; then
+            command=(python -m scripts.market "$feed")
+            if [[ "$feed" == ecb ]]; then command=(python -m scripts.ecb); fi
+            if "${command[@]}"; then
               git add -- "$snapshot"
               echo "- $feed checked successfully" >> "$GITHUB_STEP_SUMMARY"
             else

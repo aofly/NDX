@@ -25,7 +25,7 @@ export function floorIndex(xs: Series, at: string) {
 }
 export function range(xs: Series, months: number, dates?: string[]) {
   if (dates) return xs.filter(([d]) => d >= dates[0] && d <= dates[1])
-  if (!months) return xs
+  if (!xs.length || !months) return xs
   const end = last(xs)[0]
   const start = months === -1 ? +end.slice(0, 4) - 1 + '-12-31' : shift(end, -months)
   return xs.slice(Math.max(0, floorIndex(xs, start)))
@@ -84,9 +84,12 @@ export function calendar(xs: Series, length: 4 | 7) {
   const closes = new Map<string, number>()
   for (const [d, v] of xs) closes.set(d.slice(0, length), v)
   const out: Record<string, number> = {}
+  let previous = ''
   let prev: number | undefined
   for (const [period, price] of closes) {
-    if (prev !== undefined) out[period] = ratio(prev, price)
+    if (prev !== undefined && (length === 4 || shift(previous + '-01', 1).slice(0, 7) === period))
+      out[period] = ratio(prev, price)
+    previous = period
     prev = price
   }
   return out
@@ -95,7 +98,7 @@ export function rolling(xs: Series, years: number) {
   const out: Series = []
   for (const r of xs) {
     const i = floorIndex(xs, shift(r[0], -12 * years))
-    if (i >= 0) out.push([r[0], annual(xs[i], r)])
+    if (i >= 0 && days(xs[i][0], shift(r[0], -12 * years)) <= 15) out.push([r[0], annual(xs[i], r)])
   }
   return out
 }
@@ -117,14 +120,25 @@ export function inCny(xs: Series, fx: Series) {
 export function xirr(buys: Row[], end: Row) {
   if (!buys.length || buys[0][0] === end[0]) return NaN
   const terms = buys.map(([d, v]) => [days(d, end[0]) / 365, v])
+  if (terms.at(-1)![0] === 0 && end[1] <= last(terms)[1]) return NaN
   let l = -50,
     h = 50
+  let rate = 0
   for (let i = 0; i < 90; i++) {
-    const mid = (h + l) / 2
-    if (terms.reduce((a, [t, v]) => a + v * Math.exp(mid * t), 0) > end[1]) h = mid
-    else l = mid
+    let net = -end[1],
+      slope = 0
+    for (const [t, v] of terms) {
+      const flow = v * Math.exp(rate * t)
+      net += flow
+      slope += flow * t
+    }
+    if (Math.abs(net) < 1e-12 * end[1]) return Math.expm1(rate)
+    if (net > 0) h = rate
+    else l = rate
+    const next = rate - net / slope
+    rate = next > l && next < h ? next : (l + h) / 2
   }
-  return Math.expm1((l + h) / 2)
+  return NaN
 }
 export function simulate(xs: Series, amount: number, day: number, fee: number) {
   const buys: Series = [],
@@ -165,7 +179,10 @@ export function correlation(a: Series, b: Series) {
     xy += x * y
   }
   const n = a.length - 1
-  return (n * xy - sx * sy) / Math.sqrt((n * xx - sx * sx) * (n * yy - sy * sy))
+  const vx = n * xx - sx * sx,
+    vy = n * yy - sy * sy
+  if (vx <= 0 || vy <= 0) return NaN
+  return Math.max(-1, Math.min(1, (n * xy - sx * sy) / Math.sqrt(vx * vy)))
 }
 export function distribution(xs: Series) {
   const sorted = xs.filter((r) => Number.isFinite(r[1])).sort((a, b) => a[1] - b[1])
@@ -175,6 +192,7 @@ export function distribution(xs: Series) {
     best: last(sorted),
     worst: sorted[0],
     median: sorted.length % 2 ? sorted[mid][1] : (sorted[mid][1] + sorted[mid - 1][1]) / 2,
+    negative: sorted.filter((x) => x[1] < 0).length / sorted.length,
     positive: sorted.filter((x) => x[1] > 0).length / sorted.length,
   }
 }
@@ -194,7 +212,7 @@ export type Plan = {
   amount: number
   fee: number
   day: number
-  frequency: 'once' | 'week' | 'month' | 'quarter'
+  frequency: 'day' | 'once' | 'week' | 'month' | 'quarter'
   rebalance: 'none' | 'year' | 'quarter'
   weights: number[]
 }
@@ -229,11 +247,13 @@ export function invest(sets: Series[], plan: Plan, compact = false) {
       q = d.slice(0, 4) + 'Q' + Math.floor((+d.slice(5, 7) - 1) / 3)
     const current = frequency === 'quarter' ? q : m
     const due =
-      frequency === 'once'
-        ? !paid
-        : frequency === 'week'
-          ? d >= next
-          : current !== period && +d.slice(8) >= day
+      frequency === 'day'
+        ? true
+        : frequency === 'once'
+          ? !paid
+          : frequency === 'week'
+            ? d >= next
+            : current !== period && +d.slice(8) >= day
     if (!paid && !due) continue
     let before = 0
     for (let j = 0; j < sets.length; j++) before += holdings[j] * sets[j][i][1]
@@ -320,4 +340,40 @@ export function samples(sets: Series[], plan: Plan, years: number) {
     if (Number.isFinite(result.irr)) results.push([d, result.irr])
   }
   return results
+}
+
+// Linear interpolation between adjacent order statistics.
+export function quantiles(rows: Series, levels: number[]) {
+  const values = rows
+    .map((r) => r[1])
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b)
+  return levels.map((q) => {
+    const i = (values.length - 1) * q,
+      lo = Math.floor(i)
+    return values[lo] + (values[Math.ceil(i)] - values[lo]) * (i - lo)
+  })
+}
+export function compound(initial: number, monthly: number, years: number, rate: number, target: number) {
+  const n = years * 12
+  const log = Math.log1p(rate)
+  const growth = Math.exp(years * log)
+  const factor = rate === 0 ? n : Math.expm1(years * log) / Math.expm1(log / 12)
+  return {
+    ending: initial * growth + monthly * factor,
+    required: Math.max(0, (target - initial * growth) / factor),
+    principal: initial + n * monthly,
+    initialNeeded: Math.max(0, (target - monthly * factor) / growth),
+  }
+}
+export function fxImpact(asset: number, fx: number) {
+  return { combined: (1 + asset) * (1 + fx) - 1, contribution: fx * (1 + asset) }
+}
+// Each frequency gets the same total cash on the same first common date.
+// The invested part follows its own schedule, the cash balance earns zero.
+export function equalBudget(sets: Series[], plan: Plan, budget: number, frequency: Plan['frequency']) {
+  const schedule = { ...plan, day: 1, frequency, amount: 1 }
+  const unit = invest(sets, schedule)
+  const amount = budget / unit.buys.length
+  return { count: unit.buys.length, ending: unit.ending * amount, amount, paid: budget }
 }

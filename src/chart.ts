@@ -4,6 +4,7 @@ import {
   TooltipComponent,
   LegendComponent,
   GridComponent,
+  MarkAreaComponent,
   MarkPointComponent,
   DataZoomComponent,
   MarkLineComponent,
@@ -17,6 +18,7 @@ ec.use([
   TooltipComponent,
   LegendComponent,
   GridComponent,
+  MarkAreaComponent,
   MarkPointComponent,
   DataZoomComponent,
   MarkLineComponent,
@@ -53,6 +55,31 @@ export const esc = (x: unknown) =>
 type Option = ec.EChartsCoreOption
 type PlotOptions = (width: number) => Option
 let jobs: PlotOptions[] = []
+const exportsByChart = new Map<number, Line[]>()
+export function download(filename: string, content: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8' }))
+  a.download = '远观-' + filename + '.csv'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
+export function exportChart(id: number) {
+  const items = exportsByChart.get(id)!
+  const maps = items.map((x) => new Map(x.xs))
+  download(
+    items[0].label,
+    [
+      '日期,' + items.map((x) => x.label).join(','),
+      ...items[0].xs.map(([day]) => [day, ...maps.map((m) => m.get(day) ?? '')].join(',')),
+    ].join('\r\n'),
+  )
+}
+export function zoomTo(startValue: string, endValue: string) {
+  const el = document.querySelector<HTMLElement>('.plot')
+  if (!el) return
+  ec.getInstanceByDom(el)?.dispatchAction({ type: 'dataZoom', startValue, endValue })
+  el.scrollIntoView({ block: 'center' })
+}
 let charts: ec.ECharts[] = []
 const observer = new ResizeObserver((items) => {
   for (const { target } of items) {
@@ -66,6 +93,7 @@ const observer = new ResizeObserver((items) => {
   }
 })
 export function clearCharts() {
+  exportsByChart.clear()
   observer.disconnect()
   charts.forEach((c) => c.dispose())
   charts = []
@@ -75,9 +103,13 @@ export function plot(job: PlotOptions, cls = 'plot') {
   const id = jobs.push(job) - 1
   return '<div class="' + cls + '" data-chart="' + id + '"></div>'
 }
-export function paint() {
-  document.querySelectorAll<HTMLElement>('[data-chart]').forEach((el) => {
-    const c = ec.init(el, undefined, { renderer: 'svg' })
+export function paint(root: ParentNode = document) {
+  root.querySelectorAll<HTMLElement>('[data-chart]').forEach((el) => {
+    const c = ec.init(el, undefined, {
+      renderer: 'svg',
+      width: el.clientWidth || el.closest('section')?.clientWidth || 320,
+      height: el.clientHeight || 245,
+    })
     charts.push(c)
     c.setOption({
       animation: false,
@@ -140,23 +172,36 @@ export function lines(
     zero?: boolean
     events?: string[][]
     digits?: number
+    high?: boolean
+    shade?: [string, string]
+    levels?: number[]
+    highlight?: string
   } = {},
 ) {
   if (!items.length || items[0].xs.length < 2)
     return '<div class="empty">该区间的共同报价不足，请调整日期或资产。</div>'
   const dates = items[0].xs.map((r) => r[0])
+  const annotations = new Map(
+    opts.events
+      ?.filter(([d]) => d >= dates[0] && d <= last(dates))
+      .map(([d, event]) => [dates.find((x) => x >= d), event]),
+  )
   const fmt = (p: number) => (opts.pct ? percent(p) : num(p, opts.digits ?? 2))
-  return plot((width) => {
+  const id = jobs.length
+  exportsByChart.set(id, items)
+  const points = items[0].xs
+  const high = points.reduce((a, b) => (a[1] > b[1] ? a : b))
+  const markup = plot((width) => {
     const small = width < 520
     const span = days(dates[0], last(dates))
-    const segments = Math.max(2, Math.min(9, Math.floor((width - 56) / 94)))
+
     const axisText = { color: css('muted'), fontSize: small ? 11 : 12, fontWeight: 450 }
     const showLegend = items.length > 1
     return {
       grid: {
         left: opts.main ? 8 : 3,
         right: opts.main ? 10 : 2,
-        top: showLegend ? 34 : 16,
+        top: (showLegend ? 36 : 12) + (opts.high ? 16 : 0),
         bottom: 16,
         outerBoundsMode: 'same',
       },
@@ -174,7 +219,41 @@ export function lines(
       tooltip: {
         ...tooltip(),
         trigger: 'axis',
-        valueFormatter: (n: number) => (n == null ? '—' : fmt(n)),
+        axisPointer: {
+          type: 'cross',
+          snap: true,
+          label: { show: false },
+          crossStyle: { color: css('muted'), opacity: 0.65 },
+          lineStyle: { color: css('muted'), type: 'dashed' },
+        },
+        position: (
+          pt: number[],
+          _p: unknown,
+          _el: unknown,
+          _r: unknown,
+          size: { contentSize: number[]; viewSize: number[] },
+        ) => {
+          const [w, h] = size.contentSize
+          return [
+            pt[0] + w + 22 < size.viewSize[0] ? pt[0] + 14 : Math.max(0, pt[0] - w - 14),
+            Math.max(0, Math.min(pt[1] - h / 2, size.viewSize[1] - h - 4)),
+          ]
+        },
+        formatter: (params: any[]) =>
+          esc(params[0]?.axisValueLabel ?? '') +
+          ' ' +
+          esc(annotations.get(params[0]?.axisValue) ?? '') +
+          params
+            .map(
+              (p) =>
+                '<div class="tiprow">' +
+                p.marker +
+                esc(p.seriesName) +
+                '<b>' +
+                (p.value == null ? '—' : fmt(p.value)) +
+                '</b></div>',
+            )
+            .join(''),
       },
       xAxis: {
         type: 'category',
@@ -185,23 +264,33 @@ export function lines(
         axisLabel: {
           ...axisText,
           margin: 13,
-          hideOverlap: true,
           alignMinLabel: 'left',
-          interval: Math.ceil((dates.length - 1) / segments) - 1,
+          interval: 'auto',
+          hideOverlap: true,
+          alignMaxLabel: 'right',
           showMinLabel: true,
           showMaxLabel: true,
-          formatter: (s: string) => (span > 350 ? s.slice(0, 7) : s.slice(5)),
+          formatter: (s: string) => (span > 350 ? s.slice(0, 7) : s.slice(5)) + '　',
         },
       },
       yAxis: {
         type: opts.log ? 'log' : 'value',
         scale: !opts.zero,
         boundaryGap: opts.log || opts.zero ? undefined : ['3%', '6%'],
-        splitNumber: small ? 4 : 5,
+        splitNumber: small ? 4 : 6,
+        ...(opts.main && !opts.log
+          ? {
+              min: ({ min, max }: { min: number; max: number }) => Math.max(0, min - (max - min) * 0.08),
+              max: ({ min, max }: { min: number; max: number }) => max + (max - min) * 0.08,
+            }
+          : {}),
         position: 'right',
         axisLabel: {
           ...axisText,
           margin: small ? 8 : 12,
+          showMinLabel: opts.main && !opts.log ? false : undefined,
+          showMaxLabel: opts.main && !opts.log ? false : undefined,
+          hideOverlap: true,
           formatter: (v: number) => {
             if (v === 0) return opts.pct ? '0%' : '0'
             if (opts.pct) return num(v * 100, Math.abs(v) < 0.1 ? 1 : 0) + '%'
@@ -215,9 +304,10 @@ export function lines(
         {
           type: 'inside',
           zoomOnMouseWheel: 'ctrl',
-          moveOnMouseMove: 'shift',
+          moveOnMouseMove: true,
+          minValueSpan: Math.min(5, dates.length - 1),
           preventDefaultMouseMove: false,
-          filterMode: 'none',
+          filterMode: 'filter',
         },
       ],
       series: items.map(({ label, xs, color }, i) => {
@@ -226,13 +316,25 @@ export function lines(
         return {
           type: 'line',
           name: label,
+          smooth: false,
+          sampling: 'none',
+          z: opts.highlight === label ? 8 : 3,
+          markArea:
+            !i && opts.shade
+              ? {
+                  silent: true,
+                  itemStyle: { color: css('down'), opacity: 0.09 },
+                  data: [[{ xAxis: opts.shade[0] }, { xAxis: opts.shade[1] }]],
+                }
+              : undefined,
           data: byDate ? dates.map((d) => byDate.get(d) ?? null) : xs.map((r) => r[1]),
           symbol: 'circle',
           symbolSize: 6,
           showSymbol: false,
           itemStyle: { color: c },
           lineStyle: {
-            width: opts.main && !i ? 2.15 : small ? 1.65 : 1.9,
+            width:
+              opts.highlight === label ? 3 : opts.main && !i ? 2.25 : opts.main ? 1.6 : small ? 1.85 : 2.05,
             color: c,
             join: 'round',
             cap: 'round',
@@ -243,7 +345,7 @@ export function lines(
               ? undefined
               : {
                   color: new ec.graphic.LinearGradient(0, 0, 0, 1, [
-                    { offset: 0, color: c + '3d' },
+                    { offset: 0, color: c + '36' },
                     { offset: 1, color: c + '00' },
                   ]),
                 },
@@ -252,6 +354,24 @@ export function lines(
               ? {
                   silent: true,
                   data: [
+                    ...(opts.high
+                      ? [
+                          {
+                            coord: high,
+                            symbol: 'circle',
+                            symbolSize: 7,
+                            label: {
+                              show: true,
+                              position: 'top',
+                              align: dates.indexOf(high[0]) < dates.length / 2 ? 'left' : 'right',
+                              formatter: '高 ' + fmt(high[1]),
+                              color: css('text'),
+                              backgroundColor: css('panel'),
+                              padding: 3,
+                            },
+                          },
+                        ]
+                      : []),
                     {
                       coord: [last(dates), last(xs)[1]],
                       symbol: 'circle',
@@ -266,27 +386,41 @@ export function lines(
                 }
               : undefined,
           markLine:
-            !i && opts.events
+            !i && (opts.events || opts.levels)
               ? {
                   silent: true,
                   symbol: 'none',
                   lineStyle: { color: css('muted') },
                   label: { position: 'insideEndBottom', fontSize: 10, color: css('muted'), formatter: '{b}' },
-                  data: opts.events
-                    .filter(([d]) => d >= dates[0] && d <= last(dates))
-                    .map(([d, name]) => ({ name, xAxis: dates.find((x) => x >= d) })),
+                  data:
+                    opts.levels?.map((yAxis, j) => ({
+                      yAxis,
+                      label: { show: false },
+                      lineStyle: { type: 'dashed', color: css(j === 1 ? 'series-1' : 'muted'), opacity: 0.8 },
+                    })) ??
+                    opts
+                      .events!.filter(([d]) => d >= dates[0] && d <= last(dates))
+                      .map(([d, name]) => ({
+                        name,
+                        xAxis: dates.find((x) => x >= d),
+                        label: { show: !small && span < 5000 },
+                      })),
                 }
               : undefined,
         }
       }),
     }
   })
+  return opts.main
+    ? markup
+    : markup + '<div class="export"><button data-export="' + id + '">导出 CSV ↓</button></div>'
 }
-export function histogram(values: number[]) {
+export function histogram(values: number[], multiple = false, neutral = false) {
   if (!values.length) return ''
   const min = Math.min(...values),
     max = Math.max(...values),
     width = (max - min || 0.01) / 16
+  const label = (x: number) => (multiple ? num(x, 1) + ' 倍' : percent(x, 1))
   const bins = Array(16).fill(0)
   values.forEach((v) => bins[Math.min(15, Math.floor((v - min) / width))]++)
   return plot(
@@ -295,7 +429,7 @@ export function histogram(values: number[]) {
       tooltip: { ...tooltip(), trigger: 'axis' },
       xAxis: {
         type: 'category',
-        data: bins.map((_, i) => percent(min + i * width, 1) + ' ～ ' + percent(min + (i + 1) * width, 1)),
+        data: bins.map((_, i) => label(min + i * width) + ' ～ ' + label(min + (i + 1) * width)),
         axisLabel: { formatter: (s: string) => s.split(' ')[0], color: css('muted'), hideOverlap: true },
         axisLine: { lineStyle: { color: css('line') } },
         axisTick: { show: false },
@@ -313,7 +447,7 @@ export function histogram(values: number[]) {
           data: bins.map((value, i) => ({
             value,
             itemStyle: {
-              color: css(min + (i + 0.5) * width >= 0 ? 'up' : 'down'),
+              color: neutral ? seriesColor(0) : css(min + (i + 0.5) * width >= 0 ? 'up' : 'down'),
               borderRadius: [4, 4, 0, 0],
             },
           })),

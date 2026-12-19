@@ -32,9 +32,23 @@ def iso(s):
 
 def save(name, data):
     path = DATA / (name + ".json")
-    if path.exists() and json.loads(path.read_text()) == data:
+    before = json.loads(path.read_text()) if path.exists() else {}
+    if path.exists() and before == data:
         print(name, "unchanged")
         return
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if name == "research":
+        for field in ("prices", "total", "pe", "cpi", "shiller"):
+            groups = {"shiller": data[field]} if field == "shiller" and field in data else data.get(field, {})
+            for key, rows in groups.items():
+                prior = before.get(field) if field == "shiller" else before.get(field, {}).get(key)
+                if prior != rows:
+                    data.setdefault("collected", {})[field + "." + key] = stamp
+    if name == "members":
+        for key, block in data.items():
+            for field in ("members", "valuation", "pb", "published"):
+                if block.get(field) != before.get(key, {}).get(field):
+                    block.setdefault("collected", {})[field] = stamp
     content = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     with NamedTemporaryFile("w", encoding="utf-8", dir=DATA, suffix=".tmp", delete=False) as tmp:
         tmp.write(content.replace("],[", "],\n[") + "\n")
@@ -44,6 +58,8 @@ def save(name, data):
 
 def combine(old, new, cutoff, minimum, max_age=9, max_move=0.25, protect=True):
     """Append or accept minor recent corrections. Never discard the existing history."""
+    if len(dict(old)) != len(old) or list(dict(old)) != sorted(dict(old)):
+        raise ValueError("Invalid archive order")
     if list(new) != sorted(new) or len(new) < minimum or not new:
         raise ValueError("Incomplete series")
     last = max(new)
@@ -219,11 +235,18 @@ def shiller_history():
                 or any(v is not None and not math.isfinite(v) for v in values)
             ):
                 raise ValueError("Invalid Shiller data")
+            if d in fresh or values[0] <= 0 or values[3] <= 0:
+                raise ValueError("Invalid Shiller month")
+            if d in sh and any(v is not None and old is not None and abs(v - old) > .15 * max(abs(old), .01)
+                               for v, old in zip(values, sh[d])):
+                raise ValueError(f"Review Shiller revision {d}")
             fresh.append(d)
             sh[d] = [v if v is not None else prev for v, prev in zip(values, sh.get(d, [None] * 4))]
     if (
         len(rows) < 1000
         or not fresh
+        or fresh != sorted(fresh)
+        or not {r[0] for r in data["shiller"][-6:]}.issubset(fresh)
         or max(fresh) < data["shiller"][-1][0]
         or (u.TODAY - date.fromisoformat(max(fresh))).days > 105
     ):
@@ -297,7 +320,9 @@ def chinese_members(prev):
         rows = lists[key]
         weights = sheet(code, "closeweight")
         w = {r[4]: float(r[9]) for r in weights}
-        if len(w) != n or abs(sum(w.values()) - 100) > 1:
+        if (len(w) != n or abs(sum(w.values()) - 100) > 1
+                or len({r[0] for r in weights}) != 1 or len({r[0] for r in rows}) != 1
+                or iso(weights[0][0]) > CLOSE or iso(rows[0][0]) > NOW.date().isoformat()):
             raise ValueError(f"{key} invalid weights")
         members = []
         for r in rows:
@@ -317,26 +342,46 @@ def chinese_members(prev):
                     iso(q[30][:8]),
                 ]
             )
-        indicators = {d: [pe, dy] for d, pe, dy in prev.get(key, {}).get("valuation", [])}
-        for r in sheet(code, "indicator"):
-            if float(r[6]) <= 0 or not 0 <= float(r[8]) <= 20:
-                raise ValueError(f"{code} invalid valuation")
-            indicators[iso(r[0])] = [float(r[6]), float(r[8])]
-        pdf = u.download(f"{BASE}indices/detail/files/zh_CN/{code}factsheet.pdf")
-        text = subprocess.run(
-            ["pdftotext", "-layout", "-", "-"], input=pdf, capture_output=True, check=True
-        ).stdout.decode()
-        day = re.search(r"(\d{4})年(\d+)月(\d+)日", text)
-        pb = float(re.search(r"市净率\s+([\d.]+)", text)[1])
         result[key] = dict(
+            prev[key],
             date=iso(rows[0][0]),
             weightDate=iso(weights[0][0]),
             members=members,
             published=[[r[4], r[5], w[r[4]]] for r in weights],
-            pb=[date(*map(int, day.groups())).isoformat(), pb],
-            valuation=[[d, *v] for d, v in sorted(indicators.items())],
         )
     return result
+
+
+def valuations(monthly=False):
+    data = json.loads((DATA / "members.json").read_text())
+    for key, (code, _, _) in CN.items():
+        block = data[key]
+        if monthly:
+            pdf = u.download(f"{BASE}indices/detail/files/zh_CN/{code}factsheet.pdf")
+            text = subprocess.run(
+                ["pdftotext", "-layout", "-", "-"], input=pdf, capture_output=True, check=True
+            ).stdout.decode()
+            day = re.search(r"(\d{4})年(\d+)月(\d+)日", text)
+            pb = float(re.search(r"市净率\s+([\d.]+)", text)[1])
+            month = date(*map(int, day.groups())).isoformat()
+            if not block["pb"][0] <= month <= CLOSE or not 0 < pb < 100:
+                raise ValueError("Invalid factsheet")
+            block["pb"] = [month, pb]
+            continue
+        old = {d: [pe, dy] for d, pe, dy in block["valuation"]}
+        fresh = {}
+        for r in sheet(code, "indicator"):
+            d = iso(r[0])
+            pe, dy = float(r[6]), float(r[8])
+            if d in fresh or d > CLOSE or not 0 < pe < 5000 or not 0 <= dy <= 20:
+                raise ValueError(f"{code} invalid valuation")
+            if d in old and old[d] != [pe, dy]:
+                raise ValueError(f"{code} review valuation revision {d}")
+            fresh[d] = [pe, dy]
+        if max(old) not in fresh or (NOW.date() - date.fromisoformat(max(fresh))).days > 16:
+            raise ValueError("Incomplete daily valuation coverage")
+        block["valuation"] = [[d, *v] for d, v in sorted((old | fresh).items())]
+    save("members", data)
 
 
 def us_members():
@@ -434,17 +479,25 @@ def members(region):
             raise ValueError(f"{k} incomplete constituent list")
         if k in CN and (len(block["published"]) != n or any(not r[2] > 0 for r in block["published"])):
             raise ValueError(f"{k} malformed published weight table")
-        if not 75 < sum(r[3] or 0 for r in rows) < 102:
+        if not (75 if k in CN else 98) < sum(r[3] or 0 for r in rows) < 102:
             raise ValueError(f"{k} weight coverage too low")
         if any(not (r[4] > 0 and -60 < r[5] < 100 and r[6] > 0 and 0 <= (r[3] or 0) < 35) for r in rows):
             raise ValueError(f"{k} anomalous constituent quote")
         if (
-            block["date"] < old.get(k, {}).get("date", "")
+            block["date"] > NOW.date().isoformat()
+            or any(r[8] > NOW.date().isoformat() for r in rows)
+            or block["date"] < old.get(k, {}).get("date", "")
             or (NOW.date() - date.fromisoformat(max(r[8] for r in rows))).days > 16
         ):
             raise ValueError(f"{k} stale snapshot")
         if k in old:
             known = old[k]
+            if k in CN and sum(r[3] is not None for r in rows) < len(rows) * .75:
+                raise ValueError(f"{k} incomplete weight coverage")
+            if "collected" in known:
+                block["collected"] = known["collected"].copy()
+            if k not in CN and all(r[:-1] == p[:-1] for r, p in zip(rows, known["members"])) and len(rows) == len(known["members"]):
+                continue
             prior = {r[0]: r[8] for r in known["members"]}
             if block["weightDate"] < known["weightDate"] or any(
                 r[8] < prior.get(r[0], "") for r in rows
@@ -459,12 +512,16 @@ if __name__ == "__main__":
     jobs = {
         "fx": lambda: u.main(fx_only=True),
         "daily": lambda: u.main(skip_fx=True),
+        "indices": lambda: u.main(only={"NDX", "SPX"}),
+        "gold": lambda: u.main(only={"GOLD"}),
         "research": index_history,
         "silver": silver_history,
         "returns": returns_history,
         "us-cpi": us_cpi,
         "cn-cpi": china_cpi,
         "cape": shiller_history,
+        "valuation": valuations,
+        "factsheet": lambda: valuations(monthly=True),
         "cn": lambda: members("cn"),
         "us": lambda: members("us"),
     }

@@ -1,13 +1,13 @@
 {
   "name": "yuanguan",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
     "dev": "npm run build && python3 -m http.server 3000 --directory dist",
     "test": "node --experimental-strip-types --test tests/*.test.mjs && python3 -m unittest discover -s tests",
-    "update": "python3 -m scripts.market fx && python3 -m scripts.market us-cpi",
+    "update": "python3 -m scripts.ecb && python3 -m scripts.market fx && python3 -m scripts.market us-cpi",
     "test:browser": "npm run build && node tests/browser.mjs"
   },
   "devDependencies": {

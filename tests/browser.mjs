@@ -14,9 +14,8 @@ try {
   const p = await browser.newPage({ viewport: { width: 1440, height: 940 } })
   p.setDefaultTimeout(10000)
   // Keep product regression checks independent of the provider's network and market hours.
-  await p.context().route('https://www.tradingview-widget.com/**', (route) =>
-    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Quote frame</title>' }),
-  )
+  const providers = /^https:\/\/(qt\.gtimg\.cn|api\.frankfurter\.dev|api\.gold-api\.com)\//
+  await p.context().route(providers, (route) => route.abort())
   const errors = []
   p.on('pageerror', (e) => {
     errors.push(e)
@@ -41,6 +40,45 @@ try {
       .first()
       .evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), name)
   const url = process.env.TEST_SITE_URL || 'http://127.0.0.1:' + server.address().port
+  if (process.env.LIVE_QUOTES === '1') {
+    const live = await browser.newPage()
+    live.on('pageerror', (e) => errors.push(e))
+    await live.goto(url)
+    const wait = () => live.waitForSelector('.watch [data-do=refresh]:enabled')
+    await wait()
+    assert.equal(await live.locator('iframe').count(), 0)
+    await live.locator('header [data-do=sources]').click()
+    assert.match(await live.innerText('.quote-summary'), /9 \/ 9/)
+    await live.locator('[data-do=close]').click()
+    const values = {}
+    const check = async (k) => {
+      await live.locator('[data-asset=' + k + ']').click()
+      const value = await live.innerText('.quote strong')
+      assert.equal(value, await live.innerText('.chosen .wq b'))
+      assert.equal(await live.innerText('.quote b'), await live.innerText('.chosen .wq span'))
+      assert.doesNotMatch(await live.innerText('#current'), /历史归档|失败|异常/)
+      return Number(value.replaceAll(',', ''))
+    }
+    for (const k of await live.locator('.watchrow').evaluateAll((rows) => rows.map((r) => r.dataset.asset)))
+      values[k] = await check(k)
+    await live.locator('[data-asset=GOLD]').click()
+    await live.locator('[data-basis=CNY]').click()
+    for (const k of ['GOLD', 'SILVER']) {
+      const converted = await check(k)
+      assert.ok(Math.abs(converted - (values[k] * values.CNY) / 31.1034768) < (k === 'GOLD' ? 0.02 : 0.001))
+    }
+    await live.route(providers, (route) => route.abort())
+    const lastGood = await live.innerText('.quote strong')
+    await live.locator('.watch [data-do=refresh]').click()
+    await wait()
+    assert.match(await live.innerText('#current'), /获取失败.*留用/)
+    assert.equal(await live.innerText('.quote strong'), lastGood)
+    console.log(
+      'Validated nine source responses, quote consistency, metal conversions and last-good retention on ' +
+        url,
+    )
+    await live.close()
+  }
   await p.goto(url)
   assert.match(await p.title(), /远观/)
   const snapshot = JSON.parse(readFileSync('data/prices.json'))
@@ -95,7 +133,7 @@ try {
       hasTouch: width < 500,
     })
     screen.on('pageerror', (e) => errors.push(e))
-    await screen.context().route('https://www.tradingview-widget.com/**', (route) => route.abort())
+    await screen.context().route(providers, (route) => route.abort())
     await screen.goto(url)
     await screen.locator('[data-period="36"]').click()
     await screen.waitForSelector('#chart svg')
@@ -112,22 +150,23 @@ try {
     assert.equal(+(await screen.getAttribute('#chart', 'data-len')), snapshot.prices.SPX.length)
     await screen.close()
   }
-  const widgetSymbols = () => p.getAttribute('#market-quotes', 'src').then((src) =>
-    JSON.parse(decodeURIComponent(new URL(src).hash.slice(1))).symbols.map((item) => item.proName),
-  )
-  assert.equal((await widgetSymbols()).length, 7)
-  assert.equal(await p.locator('.market-index-links a').count(), 2)
+  await p.waitForSelector('.watch [data-do=refresh]:enabled')
+  assert.equal(await p.locator('iframe').count(), 0)
   await click('[data-asset=GOLD]')
   await click('.quote-meta [data-basis=CNY]')
-  const [date, fx] = snapshot.prices.CNY.at(-1)
-  const gold = new Map(snapshot.prices.GOLD).get(date)
-  assert.equal(await p.locator('.asof time').innerText(), date)
-  assert.equal(await p.locator('.quote strong').innerText(), (gold * fx).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }))
-  assert.ok((await widgetSymbols()).includes('FX_IDC:XAUCNY'))
-  assert.ok((await widgetSymbols()).includes('FX_IDC:XAGCNY'))
+  const ecb = JSON.parse(readFileSync('data/ecb.json'))
+  const fx = [...snapshot.prices.CNY, ...ecb.rates.filter((x) => x[0] > snapshot.prices.CNY.at(-1)[0])]
+  const [date, gold] = snapshot.prices.GOLD.findLast(([d]) => d <= fx.at(-1)[0])
+  assert.equal(await p.innerText('.asof time'), date)
+  assert.equal(
+    await p.innerText('.quote strong'),
+    ((gold * fx.findLast(([d]) => d <= date)[1]) / 31.1034768).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+  )
+  assert.equal(await p.innerText('.quote strong'), await p.innerText('.watchrow.chosen .wq b'))
+  assert.match(await p.innerText('#current'), /获取失败/)
   await click('.quote-meta [data-basis=local]')
   await click('[data-asset=NDX]')
   await p.context().setOffline(true)
@@ -143,7 +182,7 @@ try {
   const csv = readFileSync(await (await download).path(), 'utf8')
   assert.ok(csv.includes('2021-12-31,16320.08,16102.1192,14835.2164'))
   await click('[data-do=sources]')
-  assert.equal(await p.getAttribute('dialog time', 'datetime'), snapshot.updatedAt)
+  await click('dialog > details summary')
   for (const xs of Object.values(snapshot.prices))
     assert.ok((await p.innerText('dialog')).includes(xs.at(-1)[0]))
   await click('[data-do=close]')
@@ -154,6 +193,20 @@ try {
     await click('[data-asset=' + k + ']')
     await view(k)
   }
+  await click('[data-do=settings]')
+  await p.fill('[name=ma]', '93')
+  await p.check('[name=high]')
+  await p.check('[name=shade]')
+  await click('#settings button')
+  assert.ok(await p.locator('[data-ma="93"]').isVisible())
+  await click('[data-period="360"]')
+  await click('[data-do=learn]')
+  await p.fill('[name=glossary]', 'XIRR')
+  assert.ok(await p.locator('.definition:visible').count())
+  await click('[data-do=close]')
+  await click('.heat [data-calendar]')
+  assert.match(await p.innerText('dialog'), /持有时间/)
+  await click('[data-do=close]')
   await nav(1)
   for (const [key, n] of Object.entries({
     NDX: 100,
@@ -169,6 +222,11 @@ try {
     await view(key + ' members')
   }
   await p.selectOption('[name=asset]', 'NDX')
+  await click('[data-sector=count]')
+  await click('[data-sector=cap]')
+  assert.match(await p.innerText('main'), /万亿美元/)
+  await p.fill('[name=query]', '苹果')
+  assert.equal(await p.locator('.members tbody tr').count(), 1)
   await p.fill('[name=query]', 'AAPL')
   assert.equal(await p.locator('.members tbody tr').count(), 1)
   await p.fill('[name=query]', '')
@@ -177,10 +235,17 @@ try {
   await click('[data-tab=value]')
   for (const key of ['SPX', 'A500', 'STAR', 'GOLD', 'NDX']) {
     await p.selectOption('[name=asset]', key)
+    if (['SPX', 'A500'].includes(key)) {
+      for (const field of ['pe', 'yield', 'main']) await click('[data-valuation=' + field + ']')
+      await click('main details summary')
+    }
     await view('valuation ' + key)
   }
   await click('[data-tab=draw]')
+  await click('[data-zoom]')
   await click('[data-tab=rolling]')
+  await click('[data-years="30"]')
+  assert.match(await p.innerText('main'), /历史亏损比例/)
   await click('[data-years="10"]')
   await click('[data-metric=sum]')
   await click('[data-inflation=actual]')
@@ -190,6 +255,12 @@ try {
   await click('[data-dividend=total]')
   await nav(3)
   await click('[data-compare=A500]')
+  for (const item of ['norm', 'draw', 'cumulative']) await click('[data-curve=' + item + ']')
+  await click('[data-order=vol]')
+  await click('[data-highlight=NDX]')
+  await click('[data-inflation=actual]')
+  assert.match(await p.innerText('main'), /汇率贡献/)
+  await click('[data-inflation=nominal]')
   await click('[data-pair=metals]')
   await view('metals')
   await click('[data-pair=compare]')
@@ -202,6 +273,20 @@ try {
   await click('#invest .primary')
   assert.match(await p.innerText('.metrics'), /¥/)
   await click('[data-do=savePlan]')
+  assert.ok(await p.evaluate(() => localStorage.getItem('yuanguan.plans.v1')))
+  await p.selectOption('[name=frequency]', 'day')
+  assert.match(await p.innerText('main'), /每日/)
+  await p.waitForSelector('#distribution .metrics', { timeout: 30000 })
+  await p.fill('.goal [name=rate]', '0')
+  assert.match(await p.innerText('#forecast'), /250,000/)
+  const report = p.waitForEvent('download')
+  await click('[data-do=exportPlan]')
+  assert.match(readFileSync(await (await report).path(), 'utf8'), /累计盈亏/)
+  await click('[data-restore="0"]')
+  assert.equal(await p.inputValue('[name=frequency]'), 'month')
+  await click('[data-remove="0"]')
+  assert.equal(await p.locator('.reports').count(), 0)
+  await click('[data-period="120"]')
   await p.selectOption('[name=frequency]', 'once')
   await click('[data-real=real]')
   await view('real portfolio')
@@ -211,6 +296,7 @@ try {
   await click('[data-tab=calendar]')
   for (const width of [320, 390, 650, 860, 1024, 1260]) {
     await p.setViewportSize({ width, height: 860 })
+    if (width === 390 || width === 1024) await click('[data-do=theme]')
     for (let i = 0; i < 5; i++) {
       await nav(i)
       await view('page ' + i)

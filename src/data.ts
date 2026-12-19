@@ -16,7 +16,7 @@ export const assets = {
     '美国',
     '#de394d',
     '1957-03-04',
-    '由指数委员会从美国大型企业中遴选，考量盈利、流动性和公众持股，按自由流通调整市值加权。更早的记录为前身或回溯数据。',
+    '由指数委员会按需调整样本，每季重设股份与流通因子。从美国大型企业中遴选，考量盈利、流动性和公众持股，按自由流通调整市值加权。更早的记录为前身或回溯数据。',
     '收益取决于美国企业盈利、估值和股息。行业覆盖较广，大市值公司仍可能主导表现。',
     '指数基金、ETF 或 QDII。比较费率、跟踪误差和分红税负。',
   ],
@@ -36,7 +36,7 @@ export const assets = {
     '中国',
     '#3968db',
     '2024-09-23',
-    '选取各行业代表性较强的 500 只证券，兼顾行业分布与细分行业龙头，设有互联互通和 ESG 等筛选条件。',
+    '选取各行业代表性较强的 500 只证券，兼顾行业分布与细分行业龙头，设有互联互通和 ESG 等筛选条件，通常半年调样。',
     '覆盖传统与新兴行业。历史回溯期较长，实际发布后样本较短，需防范回溯偏差。',
     '跟踪中证A500的 ETF 或场外指数基金。',
   ],
@@ -46,7 +46,7 @@ export const assets = {
     '中国',
     '#f08f29',
     '2007-01-15',
-    '剔除沪深300样本及大市值证券后，结合流动性和规模选取 500 只证券，按调整股本加权。',
+    '剔除沪深300样本及大市值证券后，结合流动性和规模选取 500 只证券，按调整股本加权，半年调样。',
     '侧重中盘企业的扩张和盈利改善。流动性、经营周期及融资条件会放大回撤。',
     '跟踪中证500的 ETF 或联接基金，注意增强策略偏离。',
   ],
@@ -98,6 +98,7 @@ export const names = Object.fromEntries(keys.map((k) => [k, assets[k][0]])) as R
 export const currency = (k: Key) => (assets[k][2] === '中国' || k === 'CNY' ? 'CNY' : 'USD')
 export type Member = [string, string, string, number | null, number, number, number, number | null, string]
 type Block = {
+  collected?: Record<string, string>
   date: string
   weightDate: string
   members: Member[]
@@ -109,16 +110,19 @@ type Block = {
 type Database = {
   pe: Record<Key, Series>
   prices: Record<Key, Series>
-  latest: Record<Key, [string, number, number]>
+  collected: Record<string, string>
+  ecb: { rates: Series; collected: string }
   total: Partial<Record<Key, Series>>
   members: Partial<Record<Key, Block>>
   cpi: Record<string, Series>
   shiller: [string, number, number | null, number | null, number][]
 }
-export const { pe, prices, latest, total, members, cpi, shiller }: Database = JSON.parse(
+export const { pe, prices, collected, ecb, total, members, cpi, shiller }: Database = JSON.parse(
   document.querySelector('#data')!.textContent!,
 )
-export const updated = document.querySelector<HTMLElement>('#data')!.dataset.updated!
+export const h10 = document.querySelector<HTMLElement>('#data')!.dataset.h10!
+export const fxBasis =
+  '美联储 H.10 至 ' + h10 + (last(prices.CNY)[0] > h10 ? '，后续使用欧洲央行参考汇率交叉折算' : '')
 export function convert(k: Key, denom: string, dividend: boolean) {
   const xs = (dividend && total[k]) || prices[k]
   if (denom === 'local' || denom === currency(k)) return xs
